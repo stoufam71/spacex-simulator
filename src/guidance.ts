@@ -2,7 +2,7 @@
 // and the start point of each single part is a flight flown by it.
 import { deg, VEHICLES, type VehicleId } from './vehicles.ts'
 import {
-  airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, DT, dynamicPressure, fullThrust, gravity, mass,
+  airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, canSeparate, DT, dynamicPressure, fullThrust, gravity, mass,
   onEntry, onPad, speed, step, type Input, type Part, type State,
 } from './sim.ts'
 
@@ -41,7 +41,8 @@ export function guide(s: State): Guide {
   if (s.phase === 'ascent') {
     g.tilt = ascentTilt(v, base)
     g.cue = 'Tilt right to follow the marker'
-    if (s.prop <= v.reserve) press(false, 'Press Space to separate')
+    if (canSeparate(s) && (!s.on || s.prop <= v.reserve)) press(!s.on, 'Press Space to separate') // one press separates, engines on or off
+    else if (!s.on) press(true, 'Press Space to restart the engines')
     return g
   }
   if (s.phase === 'staging') {

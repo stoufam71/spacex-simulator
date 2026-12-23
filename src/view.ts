@@ -237,7 +237,7 @@ export class View {
     this.flash *= Math.exp(-dt * 2.2)
     const flicker = 0.9 + 0.1 * Math.sin(this.time * 61) * Math.sin(this.time * 37)
     this.fire.intensity = (power * spread * 35 * flicker + this.flash * 4000) * (1 - 0.92 * space)
-    this.fire.position.set(bx - Math.sin(s.tilt) * 9, Math.max(by - Math.cos(s.tilt) * 9, 5), 8)
+    this.fire.position.set(bx - Math.sin(s.tilt) * 9, Math.max(by - Math.cos(s.tilt) * 9, 5), 0) // in line with the hull, so it lights the ground and not the rocket's sides
 
     this.aim(s, m.rocket, dt, mode, power)
     this.sky.update(this.camera, this.time)

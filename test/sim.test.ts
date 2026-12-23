@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { fly, guide, pilot, startOf } from '../src/guidance.ts'
-import { DT, step, type Input, type Part, type State } from '../src/sim.ts'
+import { canSeparate, DT, step, type Input, type Part, type State } from '../src/sim.ts'
 import { VEHICLES, type VehicleId } from '../src/vehicles.ts'
 
 const vehicles: VehicleId[] = ['falcon', 'starship']
@@ -179,3 +179,43 @@ describe('the autopilot lands on the tower in one burn, without hovering', () =>
         assert.ok(slow < 1, `hung in the air for ${slow.toFixed(1)} s`)
       })
 })
+
+const space = { ...idle, engine: true }
+
+for (const id of vehicles) {
+  test(`${id}: the engines stop and start again in every phase`, () => {
+    for (const phase of ['pad', 'ascent', 'boostback', 'descent', 'landing']) {
+      const s = startOf(id, 'full', true)
+      if (phase !== 'pad') fly(s, (s) => s.phase === phase && s.t > 20)
+      for (let i = 0; i < 6; i++) {
+        const was: boolean = s.on
+        step(s, space)
+        assert.equal(s.phase, phase)
+        assert.equal(s.on, !was, `${phase}, press ${i + 1}`)
+      }
+    }
+  })
+
+  test(`${id}: a climb with the engines off for 5 seconds still gets home`, () => {
+    const s = fly(startOf(id, 'full', true), (s) => s.phase === 'ascent' && s.y > 5000)
+    step(s, space)
+    for (let i = 0; i < 5 / DT; i++) step(s, idle)
+    assert.equal(s.power, 0)
+    assert.equal(guide(s).cue, 'Press Space to restart the engines')
+    assert.ok(fly(s).result?.ok, s.result?.reason)
+  })
+
+  test(`${id}: one press separates the stages, even with the engines off`, () => {
+    const s = fly(startOf(id, 'full', true), canSeparate)
+    s.on = false
+    assert.ok(pilot(s).engine)
+    step(s, space)
+    assert.equal(s.phase, 'staging')
+  })
+
+  test(`${id}: stopping the engines just after liftoff loses the rocket`, () => {
+    const s = fly(startOf(id, 'full', true), (s) => s.phase === 'ascent')
+    step(s, space)
+    assert.equal(run(s, () => idle).result?.title, 'Lost the rocket')
+  })
+}

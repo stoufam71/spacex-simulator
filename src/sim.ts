@@ -200,6 +200,9 @@ const points = (value: number, perfect: number, worst: number) =>
 
 const tonnes = (kg: number) => `${(kg / 1000).toFixed(kg < 100_000 ? 1 : 0)} t`
 
+/** Near the end of the ascent fuel the engine key separates the stages instead of switching the engines. */
+export const canSeparate = (s: State) => s.phase === 'ascent' && s.prop < VEHICLES[s.id].reserve * 1.25
+
 export function step(s: State, input: Input, dt = DT) {
   if (s.result) return
   const v = VEHICLES[s.id]
@@ -208,12 +211,10 @@ export function step(s: State, input: Input, dt = DT) {
 
   // Engines and staging
   if (input.engine) {
-    if (s.phase === 'ascent') {
-      if (s.prop < v.reserve * 1.25) {
-        s.on = false
-        enter(s, 'staging')
-      }
-    } else if (s.phase !== 'staging' && (s.on ? s.phase !== 'pad' : s.prop > 0)) s.on = !s.on
+    if (canSeparate(s)) {
+      s.on = false
+      enter(s, 'staging')
+    } else if (s.phase !== 'staging' && (s.on || s.prop > 0)) s.on = !s.on
   }
   if (s.phase === 'ascent' || s.phase === 'pad') s.engines = v.engines.ascent
   else if (s.phase === 'boostback') s.engines = v.engines.boostback
@@ -422,10 +423,9 @@ function contact(s: State, v: Vehicle) {
     return
   }
 
-  const floor = Math.abs(bx) < 12 && tower && home ? v.launchBase : home && !tower && miss <= limits.miss ? v.target.y - 3 : 0.5
+  const floor = Math.abs(bx) < 12 && (home ? tower : s.vy < 0) ? v.launchBase : home && !tower && miss <= limits.miss ? v.target.y - 3 : 0.5
   if (by > floor && s.y > v.radius) return
-  if (s.t < 3 && !returning) return
-  if (!returning) return fail(s, 'Lost the rocket', 'It hit the ground during launch.')
+  if (!home) return fail(s, 'Lost the rocket', 'It hit the ground during launch.')
   if (s.prop <= 0) return fail(s, 'Out of fuel', 'The tanks ran dry before touchdown.')
   if (bx > COAST_X) return fail(s, 'Lost at sea', `It hit the water ${(miss / 1000).toFixed(1)} km from the target.`)
   if (-s.vy > 40) return fail(s, 'Hit the ground', `It came down at ${(-s.vy).toFixed(0)} m/s. Light the engines earlier.`)
