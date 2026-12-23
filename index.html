@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Booster Home: a rocket landing game</title>
+  <meta name="description" content="Fly Falcon 9 or Super Heavy from liftoff to a pad landing or a tower catch, or bring Starship back from space.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1016'/%3E%3Cpath d='M16 4c3 3 4 7 4 11v6h-8v-6c0-4 1-8 4-11z' fill='%23f2f4f5'/%3E%3Cpath d='M13 22h6l-3 7z' fill='%23ff8a2b'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <canvas id="view" aria-label="3D view of the flight"></canvas>
+  <div role="status"><b id="auto" hidden>Autopilot on</b></div>
+
+  <div id="hud" hidden>
+    <div class="top">
+      <div><b id="phase"></b><span id="clock"></span><span id="warp"></span></div>
+      <div class="keys"><kbd>F</kbd> Speed <span id="speed-up"></span> <kbd>C</kbd> <span id="camera"></span> <kbd>P</kbd> Pause <kbd>R</kbd> Retry</div>
+    </div>
+    <div id="cue" role="status"></div>
+    <div class="bottom">
+      <section class="dials">
+        <div class="stat"><label>Speed</label><output id="speed"></output><small>km/h</small></div>
+        <div class="stat"><label>Altitude</label><output id="altitude"></output><small id="altitude-unit"></small></div>
+        <div class="stat" id="sink-box"><label id="sink-label"></label><output id="sink"></output><small>m/s</small></div>
+      </section>
+      <section class="attitude">
+        <svg id="attitude" viewBox="-60 -60 120 120" role="img" aria-label="Tilt indicator">
+          <circle r="54" class="ring"/>
+          <g id="ticks"></g>
+          <path id="want" class="want" d="M0-57l-6-3v-8h12v8z"/>
+          <path id="drift" class="drift" d="M0-49l-4 8h8z"/>
+          <g id="needle"><path class="body" d="M0-34c4 5 5 9 5 14v42h-10v-42c0-5 1-9 5-14z"/><path id="flame" class="flame" d="M-4 23h8l-4 20z"/></g>
+        </svg>
+        <div><output id="tilt"></output><small>tilt</small></div>
+      </section>
+      <section class="target" id="target-box">
+        <label>Landing point</label>
+        <output id="miss"></output>
+        <div class="track"><i class="goal"></i><i id="impact" class="impact"></i></div>
+        <div class="ends"><span>West</span><span id="goal-name"></span><span>East</span></div>
+      </section>
+      <section class="engines">
+        <svg id="engines" role="img" aria-label="Engines running"></svg>
+        <div class="bars">
+          <label>Throttle <output id="throttle"></output></label>
+          <div class="bar"><i id="throttle-bar"></i></div>
+          <label>Fuel <output id="fuel"></output></label>
+          <div class="bar fuel"><i id="fuel-bar"></i><b id="reserve" title="Fuel needed to return"></b></div>
+          <label>Stress</label>
+          <div class="bar stress"><i id="stress-bar"></i></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <main id="menu">
+    <form id="setup">
+      <h1>Booster Home</h1>
+      <p class="lead">Launch it, turn it around, and bring it back.</p>
+      <fieldset class="rockets">
+        <legend>Rocket</legend>
+        <label><input type="radio" name="id" value="falcon" checked><span><b>Falcon 9</b><small>Lands on legs. Cannot hover, so timing decides it.</small></span></label>
+        <label><input type="radio" name="id" value="starship"><span><b>Super Heavy + Starship</b><small>Caught by the tower arms. Can hover briefly.</small></span></label>
+      </fieldset>
+      <fieldset class="parts">
+        <legend>Mission</legend>
+        <label><input type="radio" name="part" value="full" checked><span>Full mission</span></label>
+        <label><input type="radio" name="part" value="ascent"><span>Ascent</span></label>
+        <label><input type="radio" name="part" value="boostback"><span>Boostback</span></label>
+        <label><input type="radio" name="part" value="descent"><span>Descent + landing</span></label>
+        <label><input type="radio" name="part" value="final"><span>Final landing only</span></label>
+        <label id="return" hidden><input type="radio" name="part" value="return"><span><b>Starship return</b><small>Re-entry, belly flop, flip and catch</small></span></label>
+      </fieldset>
+      <fieldset class="modes">
+        <legend>Difficulty</legend>
+        <label><input type="radio" name="mode" value="assisted" checked><span>Assisted</span></label>
+        <label><input type="radio" name="mode" value="manual"><span>Manual</span></label>
+        <p id="mode-note"></p>
+      </fieldset>
+      <fieldset class="speeds">
+        <legend>Game speed</legend>
+        <label><input type="radio" name="speed" value="1" checked><span>1x</span></label>
+        <label><input type="radio" name="speed" value="2"><span>2x</span></label>
+        <label><input type="radio" name="speed" value="4"><span>4x</span></label>
+        <label><input type="radio" name="speed" value="8"><span>8x</span></label>
+      </fieldset>
+      <button type="submit" class="go">Start flight</button>
+      <p class="controls"><kbd>W</kbd><kbd>S</kbd> throttle <kbd>A</kbd><kbd>D</kbd> tilt <kbd>Space</kbd> engines <kbd>F</kbd> speed <kbd>C</kbd> camera <kbd>P</kbd> pause <kbd>R</kbd> retry <kbd>M</kbd> mute</p>
+      <p class="fine">Fan-made game. Not affiliated with SpaceX.</p>
+    </form>
+  </main>
+
+  <dialog id="paused">
+    <h2>Paused</h2>
+    <button id="resume" class="go">Resume</button>
+    <button id="retry-paused">Retry</button>
+    <button id="quit">Back to menu</button>
+  </dialog>
+
+  <section id="result" hidden aria-live="polite">
+    <h2 id="result-title"></h2>
+    <p id="result-reason"></p>
+    <div id="score"><span id="score-value"></span><small> / 100</small></div>
+    <dl id="lines"></dl>
+    <div class="row"><button id="again" class="go">Retry <kbd>R</kbd></button><button id="menu-button">Back to menu</button></div>
+  </section>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,242 @@
+// One full-screen shader draws the air, the curved Earth, ocean, coast and clouds, so it holds up from the pad to space.
+import * as THREE from 'three'
+import { COAST_X } from './vehicles.ts'
+
+export const SUN = new THREE.Vector3(-0.62, 0.46, 0.66).normalize()
+
+/** Tileable cloudy noise, four independent channels. Mipmaps keep it smooth in the distance. */
+export function noiseTexture(size = 512): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4)
+  let seed = 7
+  const random = () => {
+    // mulberry32: a plain linear generator repeats in power-of-two grids and shows as a weave
+    seed = (seed + 0x6d2b79f5) | 0
+    let n = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    n = (n + Math.imul(n ^ (n >>> 7), 61 | n)) ^ n
+    return ((n ^ (n >>> 14)) >>> 0) / 2 ** 32
+  }
+  for (let c = 0; c < 4; c++) {
+    const sum = new Float32Array(size * size)
+    for (let cells = 4, amp = 1; cells <= size / 2; cells *= 2, amp *= 0.56) {
+      const grid = Float32Array.from({ length: cells * cells }, random)
+      const s = cells / size
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const gx = x * s, gy = y * s
+        const ix = Math.floor(gx), iy = Math.floor(gy)
+        let fx = gx - ix, fy = gy - iy
+        fx = fx * fx * (3 - 2 * fx)
+        fy = fy * fy * (3 - 2 * fy)
+        const jx = (ix + 1) % cells, jy = (iy + 1) % cells
+        const top = grid[iy * cells + ix] * (1 - fx) + grid[iy * cells + jx] * fx
+        const bottom = grid[jy * cells + ix] * (1 - fx) + grid[jy * cells + jx] * fx
+        sum[y * size + x] += amp * (top * (1 - fy) + bottom * fy)
+      }
+    }
+    let lo = Infinity, hi = -Infinity
+    for (const v of sum) { lo = Math.min(lo, v); hi = Math.max(hi, v) }
+    for (let i = 0; i < sum.length; i++) data[i * 4 + c] = (255 * (sum[i] - lo)) / (hi - lo)
+  }
+  const t = new THREE.DataTexture(data, size, size)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.magFilter = THREE.LinearFilter
+  t.minFilter = THREE.LinearMipmapLinearFilter
+  t.generateMipmaps = true
+  t.anisotropy = 8
+  t.needsUpdate = true
+  return t
+}
+
+const fragmentShader = /* glsl */ `
+precision highp float;
+uniform vec3 uCam, uRight, uUp, uForward, uSun;
+uniform float uTime, uGolden;
+uniform sampler2D uNoise;
+varying vec2 vNdc;
+
+const float R = 6371000.0;
+const float TOP = 90000.0;
+const float CLOUDS = 2600.0;
+const vec3 RAY = vec3(5.8e-6, 13.5e-6, 33.1e-6);
+const float MIE = 5.0e-6;
+
+// Distances to a shell at the given height, written to stay exact in 32-bit floats.
+vec2 shell(float h, float up, float height) {
+  float b = (R + h) * up;
+  float c = (h - height) * (2.0 * R + h + height);
+  float d = b * b - c;
+  if (d < 0.0) return vec2(-1.0);
+  d = sqrt(d);
+  float q = b > 0.0 ? -b - d : -b + d;
+  float t0 = q, t1 = c / q;
+  return vec2(min(t0, t1), max(t0, t1));
+}
+
+vec4 tex(vec2 p) { return texture2D(uNoise, p); }
+// Two turned copies that never line up, so the tile does not show.
+vec4 loose(vec2 p) { return (tex(p) + tex(mat2(0.62, 0.55, -0.55, 0.62) * p + 0.37) - 1.0) * 0.72 + 0.5; }
+
+float cloudAt(vec2 p) {
+  vec2 q = p + vec2(uTime * 6.0, 0.0);
+  float n = tex(q / 47000.0).r * 0.55 + loose(q / 11000.0 + 0.3).g * 0.45;
+  n += (loose(q / 2300.0).b - 0.5) * 0.16;
+  float open = smoothstep(2500.0, 11000.0, length(p + vec2(400.0, 0.0))); // clear sky over the site
+  return smoothstep(0.52, 0.72, n) * open;
+}
+
+vec3 ground(vec2 p, vec3 dir, float dist) {
+  vec4 big = tex(p / 26000.0);
+  // Detail fades with distance, before its repeats become visible.
+  vec4 mid = mix(loose(p / 2900.0), vec4(0.5), 0.75 * smoothstep(12000.0, 50000.0, dist));
+  vec4 small = mix(loose(p / 310.0), vec4(0.5), smoothstep(2500.0, 12000.0, dist));
+  float away = length(vec2(max(abs(p.x + 550.0) - 900.0, 0.0), p.y));
+  float coast = ${COAST_X.toFixed(1)} + (big.r - 0.5) * 9000.0 * smoothstep(900.0, 9000.0, abs(p.y)) + (mid.g - 0.5) * 160.0;
+  float sea = p.x - coast;
+
+  vec3 land = mix(vec3(0.045, 0.07, 0.022), vec3(0.17, 0.15, 0.085), smoothstep(0.35, 0.7, mid.r));
+  vec4 fine = mix(loose(p / 37.0), vec4(0.5), smoothstep(250.0, 1200.0, dist));
+  vec4 grit = tex(p / 5.3);
+  land *= (0.5 + 0.9 * small.b) * (0.62 + 0.5 * fine.r + 0.28 * grit.g);
+  land = mix(land, vec3(0.05, 0.075, 0.025), 0.6 * smoothstep(0.52, 0.68, fine.g * 0.6 + small.r * 0.4));
+  land = mix(land, vec3(0.30, 0.27, 0.20) * (0.75 + 0.5 * small.r), 0.75 * smoothstep(420.0, 60.0, away + (mid.b - 0.5) * 300.0));
+  float road = smoothstep(7.0, 5.0, abs(p.y - 95.0)) * step(p.x, 260.0) * step(-9000.0, p.x);
+  land = mix(land, vec3(0.09), road * smoothstep(9000.0, 2000.0, dist));
+  land = mix(land, vec3(0.52, 0.45, 0.33), smoothstep(-75.0, -25.0, sea));
+
+  float lagoon = smoothstep(0.43, 0.40, big.g + (mid.b - 0.5) * 0.12) * smoothstep(1800.0, 4500.0, away);
+  float water = max(smoothstep(-4.0, 4.0, sea), lagoon);
+  float cloudShade = 1.0 - 0.6 * cloudAt(p + uSun.xz / uSun.y * CLOUDS);
+  vec3 sunlight = vec3(1.0, 0.93, 0.82) * cloudShade;
+  vec3 color = land * (sunlight * uSun.y * 1.7 + vec3(0.26, 0.34, 0.45));
+
+  if (water > 0.0) {
+    float t = uTime * 1.6;
+    vec2 w = tex(p / 61.0 + vec2(t * 0.011, t * 0.007)).rg + tex(p / 173.0 - vec2(t * 0.005, -t * 0.006)).ba - 1.0;
+    w *= 1.0 - 0.9 * smoothstep(600.0, 5000.0, dist);
+    vec2 swell = (loose(p / 1400.0 + t * 0.0007).rg - 0.5) * (1.0 - 0.8 * smoothstep(8000.0, 40000.0, dist));
+    vec3 n = normalize(vec3(w.x * 0.22 + swell.x * 0.1, 1.0, w.y * 0.22 + swell.y * 0.1));
+    float facing = max(dot(-dir, n), 0.02);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+    float shallow = exp(-max(sea, 0.0) / 520.0) * (1.0 - lagoon);
+    vec3 body = mix(vec3(0.006, 0.032, 0.058), vec3(0.03, 0.17, 0.17), shallow) * (0.35 + 0.65 * cloudShade);
+    vec3 sky = mix(vec3(0.42, 0.55, 0.70), vec3(0.13, 0.27, 0.52), clamp(reflect(dir, n).y, 0.0, 1.0));
+    vec3 sheen = mix(body, sky, fresnel * 0.75);
+    float glint = max(dot(reflect(dir, n), uSun), 0.0);
+    sheen += vec3(1.0, 0.85, 0.62) * (pow(glint, 220.0) * 5.0 + pow(glint, 18.0) * 0.10) * cloudShade;
+    float surf = sin(sea * 0.09 + uTime * 0.7 + small.r * 6.0);
+    sheen += 0.5 * smoothstep(0.55, 1.0, surf + small.g * 0.5) * smoothstep(75.0, 5.0, sea) * step(0.0, sea);
+    color = mix(color, sheen, water);
+  }
+  return color;
+}
+
+float hash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+void main() {
+  vec3 dir = normalize(uForward + uRight * vNdc.x + uUp * vNdc.y);
+  float h = max(uCam.y, 1.0);
+  float mu = dot(dir, uSun);
+
+  vec2 earth = shell(h, dir.y, 0.0);
+  vec2 top = shell(h, dir.y, TOP);
+  bool hits = earth.x > 0.0;
+  float from = h > TOP ? max(top.x, 0.0) : 0.0;
+  float to = hits ? earth.x : max(top.y, 0.0);
+  if (top.y < 0.0) to = from = 0.0;
+
+  vec3 color = vec3(0.0);
+  if (hits) color = ground(uCam.xz + dir.xz * earth.x, dir, earth.x);
+  else {
+    vec3 cell = floor(dir * 190.0);
+    vec3 at = fract(dir * 190.0) - 0.5;
+    float star = step(0.9965, hash(cell)) * smoothstep(0.28, 0.0, length(at));
+    color = vec3(star * 0.8) * smoothstep(15000.0, 45000.0, h);
+    color += vec3(1.0, 0.95, 0.88) * smoothstep(0.99994, 0.99997, mu) * 40.0;
+  }
+
+  // Clouds are one curved layer with shading faked by looking toward the sun.
+  vec2 layer = shell(h, dir.y, CLOUDS);
+  float tc = h > CLOUDS ? layer.x : (hits ? -1.0 : layer.y);
+  if (tc > 0.0 && tc < 260000.0) {
+    vec2 p = uCam.xz + dir.xz * tc;
+    float c = cloudAt(p);
+    if (c > 0.0) {
+      float thick = cloudAt(p + uSun.xz * 700.0);
+      float light = mix(1.0, 0.5, thick * (h > CLOUDS ? 0.7 : 1.0));
+      vec3 cloud = vec3(1.0, 0.95, 0.88) * light * (h > CLOUDS ? 0.95 : 0.8) + vec3(0.06, 0.08, 0.12);
+      float a = c * 0.94 * smoothstep(0.0, 1200.0, tc) * smoothstep(260000.0, 90000.0, tc);
+      color = mix(color, cloud, a);
+      if (!hits) to = mix(to, tc, a);
+    }
+  }
+
+  // Air: single scattering with samples packed toward the camera.
+  vec3 depth = vec3(0.0), glow = vec3(0.0), haze = vec3(0.0);
+  float span = to - from;
+  float last = 0.0;
+  for (int i = 1; i <= 10; i++) {
+    float f = float(i) / 10.0;
+    float next = f * f;
+    float dt = (next - last) * span;
+    float t = from + (next + last) * 0.5 * span;
+    last = next;
+    float y = max((h * (2.0 * R + h) + 2.0 * t * (R + h) * dir.y + t * t) / (2.0 * R + h), 0.0);
+    float air = exp(-y / 8000.0), dust = exp(-y / 1300.0);
+    vec3 step = (RAY * air + MIE * dust) * dt;
+    vec3 sun = exp(-(RAY * air * 8000.0 + MIE * dust * 1300.0) / uSun.y * uGolden);
+    vec3 through = exp(-(depth + step * 0.5)) * sun * dt;
+    glow += through * air;
+    haze += through * dust;
+    depth += step;
+  }
+  float ray = 0.0597 * (1.0 + mu * mu);
+  float g = 0.78;
+  float mie = 0.0796 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
+  color = color * exp(-depth) + (glow * RAY * ray + haze * MIE * mie) * 15.0;
+  gl_FragColor = vec4(color, 1.0);
+}`
+
+export class Sky {
+  readonly mesh: THREE.Mesh
+  private uniforms = {
+    uCam: { value: new THREE.Vector3() },
+    uRight: { value: new THREE.Vector3() },
+    uUp: { value: new THREE.Vector3() },
+    uForward: { value: new THREE.Vector3() },
+    uSun: { value: SUN },
+    uTime: { value: 0 },
+    uGolden: { value: 1.5 },
+    uNoise: { value: null as THREE.Texture | null },
+  }
+
+  constructor(noise: THREE.Texture) {
+    this.uniforms.uNoise.value = noise
+    this.mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        uniforms: this.uniforms,
+        vertexShader: 'varying vec2 vNdc; void main() { vNdc = position.xy; gl_Position = vec4(position.xy, 0.5, 1.0); }',
+        fragmentShader,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    )
+    this.mesh.frustumCulled = false
+    this.mesh.renderOrder = -1000
+  }
+
+  update(camera: THREE.PerspectiveCamera, time: number) {
+    const u = this.uniforms
+    const tan = Math.tan((camera.fov * Math.PI) / 360)
+    camera.updateMatrixWorld()
+    camera.matrixWorld.extractBasis(u.uRight.value, u.uUp.value, u.uForward.value)
+    u.uRight.value.multiplyScalar(tan * camera.aspect)
+    u.uUp.value.multiplyScalar(tan)
+    u.uForward.value.negate()
+    u.uCam.value.copy(camera.position)
+    u.uTime.value = time
+  }
+}

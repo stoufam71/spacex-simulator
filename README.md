@@ -1,0 +1,94 @@
+# Booster Home
+
+A 3D rocket game for the browser. Launch a Falcon 9 or a Super Heavy + Starship, separate the stages, turn the booster around and bring it home: on its legs for Falcon 9, or into the tower's arms for Super Heavy.
+
+Fan-made. Not affiliated with SpaceX.
+
+## Run it
+
+You need [Node.js](https://nodejs.org) 22.18 or newer, and a desktop browser with WebGL 2.
+
+```sh
+npm install
+npm run dev
+```
+
+Then open the address it prints, usually http://localhost:5173/.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Starts the game for development, with live reload |
+| `npm test` | Runs the flight tests |
+| `npm run build` | Checks the types and writes the finished game to `dist/` |
+| `npm run preview` | Serves the finished game from `dist/` |
+
+`dist/` is a static site, so any web host can serve it. It expects to be at the root of a domain. For a subfolder, build with `npm run build -- --base=./`.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| `W` / `S` or `↑` / `↓` | Throttle up / down |
+| `A` / `D` or `←` / `→` | Tilt left / right |
+| `Space` | Launch, separate the stages, engines on / off |
+| `F` | Game speed: 1x, 2x, 4x, 8x |
+| `C` | Camera: Chase, Ground, Onboard |
+| `P` | Pause |
+| `R` | Retry |
+| `M` | Mute |
+
+The message at the top of the screen tells you what to do next.
+
+## Missions
+
+- **Full mission:** liftoff to landing.
+- **Ascent:** liftoff to stage separation.
+- **Boostback:** flip the booster and burn until the landing point reaches home.
+- **Descent + landing:** steer the falling booster, then land it.
+- **Final landing only:** the last few kilometres. The best place to start.
+- **Starship return:** re-entry, belly flop, flip and catch. Shown when Super Heavy + Starship is selected.
+
+## Difficulty
+
+- **Assisted:** you light the landing burn and the rocket brakes for you. Let go of `A` and `D` to stop drifting. Super Heavy and Starship hover above the arms until you hold `S` to lower them. The catch zone is wider and landing fuel lasts longer.
+- **Manual:** nothing steadies the rocket. You stop every turn, do all the braking and hold the hover yourself.
+
+Falcon 9 cannot hover in either mode. Even one engine at its lowest throttle pushes harder than the nearly empty booster weighs, so it has to reach zero speed just as it reaches the pad.
+
+## Landing limits
+
+| | Falcon 9 | Super Heavy and Starship |
+|---|---|---|
+| Vertical speed | 6 m/s | 5 m/s |
+| Sideways speed | 3 m/s | 2.5 m/s |
+| Tilt | 7° | 5° |
+| Distance from centre | 24 m | 5 m (8 m in Assisted) |
+
+The number of burning engines changes by itself. Near the end of a landing it drops to the smallest set once you are slower than 45 m/s (160 km/h) and close to upright.
+
+<details>
+<summary>Easter egg (spoiler)</summary>
+
+Type `auto` at any time to let the autopilot fly. Type it again to take back control.
+
+</details>
+
+## How the code is organised
+
+Built with TypeScript, [Three.js](https://threejs.org) and Vite. The rockets, launch sites, effects and sounds are all made in code, so there are no model or audio files.
+
+| File in `src/` | Role |
+|---|---|
+| `sim.ts` | Flight physics, mission phases, landing rules and scoring |
+| `vehicles.ts` | Rocket data: mass, thrust, engines, limits |
+| `guidance.ts` | On-screen hints, mission start points and the autopilot |
+| `main.ts` | Menu, keys and the frame loop |
+| `hud.ts` | Flight display and result card |
+| `view.ts` | Cameras, lights and drawing each frame |
+| `rockets.ts` | Rocket models |
+| `sites.ts`, `falconPad.ts`, `starshipPad.ts`, `padParts.ts` | Launch and landing sites |
+| `sky.ts`, `effects.ts`, `audio.ts` | Sky and Earth, flames and smoke, sound |
+
+`sim.ts` and `guidance.ts` do not depend on the graphics, so the tests in `test/` fly whole missions without a browser. To change how a rocket flies, edit `vehicles.ts` and run `npm test`.
+
+The physics is simplified for play. Flight happens in one vertical plane, and the numbers are approximate.
