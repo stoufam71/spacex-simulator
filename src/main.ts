@@ -81,7 +81,7 @@ function turnPhone() {
   if (upright.matches && document.body.classList.contains('touch')) pause()
 }
 
-const chasing = () => playing && CAMERAS[camera] === 'Chase'
+const chasing = () => playing && /chase/i.test(CAMERAS[camera])
 const nextCamera = () => { camera = (camera + 1) % CAMERAS.length }
 const nextSpeed = () => { speeds.value = speeds.value === '8' ? '1' : String(Number(speeds.value) * 2) }
 

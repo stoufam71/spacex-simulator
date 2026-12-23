@@ -7,13 +7,13 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { Debris, Jets, Plasma, Plume, Smoke, Wake } from './effects.ts'
 import type { Hangar } from './hangar.ts'
 import { buildRocket, engineLayout, type Rocket } from './rockets.ts'
-import { airDensity, baseX, baseY, returning, speed, type State } from './sim.ts'
+import { airDensity, baseX, baseY, fullThrust, returning, speed, type State } from './sim.ts'
 import { buildSite, type Site } from './sites.ts'
 import { noiseTexture, Sky, SUN } from './sky.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
 
 const LOWEST = -1, HIGHEST = 1.45 // how far the chase camera can go below and above the rocket, radians
-export const CAMERAS = ['Chase', 'Ground', 'Steady ground', 'Onboard'] as const
+export const CAMERAS = ['Chase', 'Steady chase', 'Ground', 'Steady ground', 'Onboard'] as const
 export type CameraMode = (typeof CAMERAS)[number] | 'Menu'
 
 const clamp = THREE.MathUtils.clamp
@@ -28,7 +28,7 @@ export class View {
   private camera = new THREE.PerspectiveCamera(40, 1, 1, 120_000)
   private composer: EffectComposer
   private pass = new RenderPass(this.scene, this.camera)
-  private bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.24, 0.5, 1.3)
+  private bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.12, 0.1, 1.3) // small and tight, so the flame doesn't wash over the hull
   private noise = noiseTexture()
   private sky = new Sky(this.noise)
   private sun = new THREE.DirectionalLight(0xfff0dc, 3.4)
@@ -236,7 +236,7 @@ export class View {
     this.scene.environmentIntensity = 0.75 - 0.35 * space
     this.flash *= Math.exp(-dt * 2.2)
     const flicker = 0.9 + 0.1 * Math.sin(this.time * 61) * Math.sin(this.time * 37)
-    this.fire.intensity = (power * spread * 60 * flicker + this.flash * 4000) * (1 - 0.92 * space)
+    this.fire.intensity = (power * spread * 35 * flicker + this.flash * 4000) * (1 - 0.92 * space)
     this.fire.position.set(bx - Math.sin(s.tilt) * 9, Math.max(by - Math.cos(s.tilt) * 9, 5), 8)
 
     this.aim(s, m.rocket, dt, mode, power)
@@ -329,7 +329,7 @@ export class View {
       if (!ground) {
         this.offset.lerp(want, glide)
         this.camera.position.copy(target)
-        if (mode === 'Chase') {
+        if (mode === 'Chase' || mode === 'Steady chase') {
           if (this.homing) {
             const left = calm.matches ? 0 : Math.exp(-dt * 6)
             this.across *= left
@@ -349,7 +349,8 @@ export class View {
     // Shake from engines, air and blasts
     const air = Math.min(1, airDensity(s.y) / 1.2)
     this.shake *= Math.exp(-dt * 1.8)
-    const amount = calm.matches || mode === 'Steady ground' ? 0 : (power * 0.0016 * (0.25 + air) + s.stress ** 3 * 0.004 * (s.result ? 0 : 1) + this.shake * 0.02) * (mode === 'Menu' ? 0 : fov / 40)
+    const thrust = (fullThrust(v, s.engines, s.y) * power) / 7.6e6 // 1 is a Falcon 9 liftoff, about 10 a Super Heavy one
+    const amount = calm.matches || mode === 'Steady chase' || mode === 'Steady ground' ? 0 : (thrust ** 0.4 * 0.001 * (0.25 + air) + s.stress ** 3 * 0.004 * (s.result ? 0 : 1) + this.shake * 0.02) * (mode === 'Menu' ? 0 : fov / 40)
     const t = this.time * 23
     this.camera.rotateX(amount * (Math.sin(t * 1.3) + Math.sin(t * 2.9 + 1)))
     this.camera.rotateY(amount * (Math.sin(t * 1.7 + 2) + Math.sin(t * 3.1)))

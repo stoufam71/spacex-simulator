@@ -182,7 +182,7 @@ export class Wake {
           float wisp = texture2D(uNoise, vec2(vAt.x * 2.0 + 0.4, up * 0.11 - uTime * 0.9)).g;
           // A thin layer glows most near its outline, where the eye looks along it, and fades out at the very edge
           float facing = abs(dot(normalize(vN), normalize(vV)));
-          float layer = smoothstep(0.0, 0.6, facing) * (0.22 + pow(1.0 - facing, 1.5));
+          float layer = smoothstep(0.0, 0.6, facing) * (mix(0.07, 0.22, smoothstep(0.35, -0.15, vAt.y)) + pow(1.0 - facing, 2.2));
           float shock = smoothstep(0.35, -0.15, vAt.y);
           float torn = mix(1.0, 2.4 * smoothstep(0.38, 0.75, 0.65 * streak + 0.35 * wisp), smoothstep(0.0, 2.5, up));
           float glow = layer * mix(exp(-up / mix(1.6, 3.4, uHeat)) * torn * smoothstep(9.0, 6.0, up), (1.1 + 0.8 * wisp) * (1.0 - 0.9 * uBurn), shock);
