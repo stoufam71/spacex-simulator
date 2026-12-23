@@ -84,6 +84,8 @@ Falcon 9 cannot hover in either mode. Even one engine at its lowest throttle pus
 | Tilt | 7° | 5° |
 | Distance from centre | 24 m | 5 m (8 m in Assisted) |
 
+Boosters steer with gas thrusters in thin air. As the air thickens their grid fins take over, and near the pad the thrusters help again.
+
 The number of burning engines changes by itself. Near the end of a landing it drops to the smallest set once you are slower than 45 m/s (160 km/h) and close to upright.
 
 <details>

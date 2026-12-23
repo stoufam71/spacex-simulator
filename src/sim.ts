@@ -39,6 +39,7 @@ export interface State {
   tilt: number
   spin: number
   rcs: number // thruster firing on the way home, -1..1, positive turns east
+  fins: number // how far a booster's grid fins are turned, -1..1, positive turns east
   hold: number // tilt the assisted autopilot holds
   prop: number
   on: boolean
@@ -94,7 +95,7 @@ export function onPad(id: VehicleId, part: Part, assisted: boolean): State {
   const v = VEHICLES[id]
   return {
     id, part, assisted, phase: 'pad', phaseTime: 0, t: 0,
-    x: 0, y: v.launchBase + v.ref, vx: 0, vy: 0, tilt: 0, spin: 0, rcs: 0, hold: 0,
+    x: 0, y: v.launchBase + v.ref, vx: 0, vy: 0, tilt: 0, spin: 0, rcs: 0, fins: 0, hold: 0,
     prop: v.prop, on: false, throttle: 1, power: 0, engines: v.engines.ascent, auto: false, hovering: false,
     upper: null, impact: 0, impactAge: 0, pathError: 0, stress: 0, result: null,
   }
@@ -308,8 +309,10 @@ export function step(s: State, input: Input, dt = DT) {
   } else {
     turn = input.steer * (autoland(s) ? turn : Math.min(turn, 0.2))
   }
-  const flaps = s.id === 'ship' ? clamp(q / 3000, 0, 1) : 0 // in thick air the ship turns with its flaps instead
-  s.rcs = returning(s) ? (turn / authority(s)) * (1 - flaps) : 0
+  // Thrusters steer in thin air. As the air thickens the flaps or fins take over, and hand back when the rocket is slow.
+  const effort = returning(s) ? turn / authority(s) : 0
+  s.rcs = effort * (1 - clamp(q / (s.id === 'ship' ? 3000 : 20_000), 0, 1))
+  s.fins = s.id === 'ship' ? 0 : effort * clamp((q - 1500) / 5000, 0, 1)
   s.spin += (turn + wind * air - (returning(s) ? 0.35 : 0.1) * air * s.spin) * dt
   s.tilt += s.spin * dt
   if (s.tilt > Math.PI) { s.tilt -= 2 * Math.PI; s.hold -= 2 * Math.PI }

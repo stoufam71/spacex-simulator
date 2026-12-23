@@ -311,16 +311,19 @@ function buildShip(group: THREE.Group, r: number, L: number): Flap[] {
   return flaps
 }
 
+const FIN_TURN = 0.45 // radians, the furthest a grid fin turns
+
 export function buildRocket(id: VehicleId): Rocket {
   const v = VEHICLES[id]
   const booster = new THREE.Group()
   const upper = new THREE.Group()
   const L = v.length
   const r = v.radius
-  const fins: THREE.Object3D[] = []
+  const fins: { hinge: THREE.Object3D; angle: number }[] = []
   const legs: { hinge: THREE.Object3D; strut: THREE.Object3D }[] = []
   let flaps: Flap[] = []
   let spread = 0 // how far the ship's flaps are out, 0 to 1
+  let finTurn = 0
   let deploy = 0
   let lean = 1 // share of the tilt left after touchdown, as the rocket settles onto its legs
 
@@ -355,7 +358,7 @@ export function buildRocket(id: VehicleId): Rocket {
     const hinge = new THREE.Group()
     add(hinge, fin, small ? metal : dark, 0.1, 0.2, 0)
     pivot.add(hinge)
-    fins.push(hinge)
+    fins.push({ hinge, angle })
     if (!small && angle) add(pivot, box(1.4, 0.4, 1.6), metal, 1, -0.6) // hardpoint: the arms take the weight here
   }
 
@@ -462,7 +465,13 @@ export function buildRocket(id: VehicleId): Rocket {
         mesh.rotation.y = -side * (Math.PI / 2 - 0.25 + (s.id === 'ship' ? THREE.MathUtils.lerp(0.9, 0.05 + Math.max(-0.4, Math.min(0.4, end * s.spin * 2.5)), spread) : 0))
 
       const out = s.upper ? 1 : small ? 0 : 1
-      for (const hinge of fins) hinge.rotation.z += (-out * (Math.PI / 2) - hinge.rotation.z) * Math.min(1, dt * 1.5)
+      const follow = 1 - Math.exp(-dt * 9)
+      finTurn += ((s.result ? 0 : s.fins * FIN_TURN) - finTurn) * follow // eased twice, so quick corrections don't make the fins buzz
+      for (const { hinge, angle } of fins) {
+        hinge.rotation.z += (-out * (Math.PI / 2) - hinge.rotation.z) * Math.min(1, dt * 1.5)
+        // Each fin turns about its own arm. Together they push the top sideways without rolling the rocket.
+        hinge.rotation.x += (Math.sin(angle) * finTurn - hinge.rotation.x) * follow
+      }
 
       const down = s.upper && s.phase === 'landing' && s.y < 700 ? 1 : 0
       deploy = dt === 0 || s.t === 0 ? down : Math.max(0, Math.min(1, deploy + (down ? dt / 2 : -1)))

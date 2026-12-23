@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { fly, guide, pilot, startOf } from '../src/guidance.ts'
-import { canSeparate, DT, step, type Input, type Part, type State } from '../src/sim.ts'
+import { canSeparate, DT, dynamicPressure, step, type Input, type Part, type State } from '../src/sim.ts'
 import { VEHICLES, type VehicleId } from '../src/vehicles.ts'
 
 const vehicles: VehicleId[] = ['falcon', 'starship']
@@ -145,6 +145,19 @@ test('thrusters fire toward the commanded turn, and only on the way home', () =>
   step(up, { steer: 1, throttle: 0, engine: false })
   assert.equal(up.rcs, 0)
 })
+
+for (const id of vehicles)
+  test(`${id}: thrusters steer in thin air, grid fins in thick air`, () => {
+    const s = fly(startOf(id, 'full', false), (s) => s.phase === 'boostback')
+    const east = { steer: 1, throttle: 0, engine: false }
+    step(s, east)
+    assert.ok(s.rcs > 0.9 && s.fins < 0.05, `thin air: thrusters ${s.rcs}, fins ${s.fins}`)
+    fly(s, (s) => s.phase === 'descent' && dynamicPressure(s) > 21_000)
+    step(s, east)
+    assert.ok(s.rcs === 0 && s.fins > 0.3, `thick air: thrusters ${s.rcs}, fins ${s.fins}`)
+    step(s, { ...east, steer: -1 })
+    assert.ok(s.fins < -0.3)
+  })
 
 for (const [id, part] of [['starship', 'final'], ['ship', 'return']] as const)
   test(`${id} ${part}: autopilot holds a steady throttle over the arms`, () => {
