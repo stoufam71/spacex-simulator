@@ -12,7 +12,7 @@ const sound = new Sound()
 const setup = $<HTMLFormElement>('setup')
 const models = $<HTMLFormElement>('models')
 const paused = $<HTMLDialogElement>('paused')
-const jump = $<HTMLSelectElement>('jump')
+const jump = $('jump')
 const speeds = setup.elements.namedItem('speed') as RadioNodeList // the menu choice is the only copy of the game speed
 const held = new Set<string>()
 const touches = new Map<number, string>() // finger on a flight button: the key it stands for
@@ -55,8 +55,12 @@ function play(phase?: string) {
   state.auto = auto
   if (phase) fly(state, (s) => phaseName(s) === phase)
   const phases = phasesOf(part)
-  jump.replaceChildren(new Option('Jump to phase', ''), ...phases.map((name) => new Option(name)))
-  jump.disabled = phases.length < 2
+  jump.replaceChildren(...(phases.length < 2 ? [] : phases).map((name) => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = name
+    return b
+  }))
   letGo()
   engineKey = wasUrgent = false
   playing = true
@@ -149,7 +153,7 @@ setup.addEventListener('change', preview)
 $('resume').addEventListener('click', () => { paused.close(); sound.start() }) // iPads and phones stop the sound when you switch apps
 $('retry-paused').addEventListener('click', () => play())
 $('again').addEventListener('click', () => play())
-jump.addEventListener('change', () => { jump.blur(); play(jump.value) })
+jump.addEventListener('click', (e) => { if (e.target !== jump) play((e.target as Element).textContent!) })
 $('quit').addEventListener('click', toMenu)
 $('menu-button').addEventListener('click', toMenu)
 
@@ -161,11 +165,7 @@ addEventListener('keydown', (e) => {
     typed = ''
     return setAuto(!auto)
   }
-  if (e.target === jump) {
-    if (/^(Arrow|Enter|Space|Tab)/.test(e.code)) return // these work the list, all others go back to the game
-    e.preventDefault()
-    jump.blur()
-  }
+  if (e.code === 'Space' && jump.contains(e.target as Node)) return // presses the focused phase button, not the engine
   if (looking && e.code === 'Escape') look(false)
   if (!playing) return
   if (e.code === 'KeyP' && !e.repeat) return paused.open ? paused.close() : pause()
@@ -292,7 +292,8 @@ function frame(now: number) {
   sound.update(state.power, Math.sqrt(state.engines), airDensity(state.y) / 1.225, dynamicPressure(state), !playing || paused.open || state.result !== null)
   document.body.classList.toggle('chasing', chasing())
   $('tap-view').hidden = !chasing() || !view.turned
-  jump.hidden = !auto || !playing || jump.disabled
+  jump.hidden = !auto || !playing || !jump.firstChild
+  for (const b of jump.children) b.ariaCurrent = String(b.textContent === phaseName(state))
   if (looking) view.renderHangar(hangar, dt)
   else view.render(state, dt, passed, playing ? CAMERAS[camera] : 'Menu')
 }
