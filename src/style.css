@@ -149,7 +149,9 @@ h2 { font-size: 28px; line-height: 1.15; }
 }
 @media (prefers-reduced-motion: reduce) { #result { animation: none; } }
 #return small { margin-left: 10px; }
-#auto { position: fixed; z-index: 5; top: 56px; left: 24px; padding: 6px 12px; border-radius: 6px; background: var(--hot); color: #1a0f04; }
+#auto { position: fixed; z-index: 5; top: 56px; left: 24px; padding: 6px 12px; border-radius: 6px; background: var(--hot); color: #1a0f04; border: 0; font-weight: 700; }
+#flight { pointer-events: auto; touch-action: manipulation; }
+.touch #auto { min-height: 44px; padding: 0 16px; }
 @media (max-height: 800px) {
   #setup { gap: 8px; padding-block: 8px; }
   h1 { font-size: 30px; }

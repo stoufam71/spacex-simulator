@@ -178,6 +178,15 @@ function useTouch() {
 }
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') useTouch() }, true)
 upright.addEventListener('change', turnPhone)
+// Without a keyboard to type AUTO on: three quick taps on the flight title, and a tap on the label to stop
+let taps: number[] = []
+$('flight').addEventListener('click', (e) => {
+  taps = [...taps, e.timeStamp].filter((t) => e.timeStamp - t < 1500)
+  if (taps.length < 3) return
+  taps = []
+  setAuto(!auto)
+})
+$('auto').addEventListener('click', () => setAuto(false))
 $('tap-speed').addEventListener('click', nextSpeed)
 $('tap-camera').addEventListener('click', nextCamera)
 $('tap-pause').addEventListener('click', pause)

@@ -63,6 +63,9 @@ export class View {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
     this.composer = new EffectComposer(this.renderer, target)
     this.composer.addPass(this.pass)
+    // One overbright pixel would light up the whole screen for a frame once the glow spreads it, so leave those out
+    const bright = this.bloom.materialHighPassFilter
+    bright.fragmentShader = bright.fragmentShader.replace(/(vec4 texel = [^;]+;)/, '$1\n float sum = texel.r + texel.g + texel.b;\n if (!(sum >= 0.0 && sum < 3000.0)) texel = vec4(0.0);')
     this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
     this.resize()

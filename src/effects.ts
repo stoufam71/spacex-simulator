@@ -46,11 +46,11 @@ export class Plume {
           varying float vT, vA;
           void main() {
             float facing = abs(dot(normalize(vNormalV), normalize(vView)));
-            float edge = pow(facing, uShape.w + 1.2 * vT);
+            float edge = pow(max(facing, 1e-4), uShape.w + 1.2 * vT);
             float n = texture2D(uNoise, vec2(vA * 0.32, vT * 0.8 + uTime * -2.6)).r;
             float n2 = texture2D(uNoise, vec2(vA * 0.16 + 0.4, vT * 0.35 - uTime * 1.7)).g;
             float body = edge * smoothstep(1.0, 0.25, vT + (n - 0.5) * 0.55) * (0.55 + 0.9 * n2);
-            float diamonds = 1.0 + uCore * uAir * 1.6 * pow(0.5 + 0.5 * cos(vT * 48.0), 6.0) * (1.0 - vT);
+            float diamonds = 1.0 + uCore * uAir * 1.6 * pow(max(0.5 + 0.5 * cos(vT * 48.0), 0.0), 6.0) * (1.0 - vT);
             vec3 color = mix(uInner, uOuter, smoothstep(0.0, 0.55, vT + (1.0 - facing) * 0.35));
             float thin = 1.0 - uAir;
             float fade = mix(1.0, 0.045 * (1.0 - vT), thin); // spread thin up high, so the rocket shows through
