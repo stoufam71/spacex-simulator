@@ -16,6 +16,9 @@ function text(id: string, value: string) {
   cache.set(id, value)
   $(id).textContent = value
 }
+/** Names the on-screen buttons instead of the keys on a touch screen. */
+export const forTouch = (hint: string) => !document.body.classList.contains('touch') ? hint : hint
+  .replace('Press Space', 'Tap Engine').replace('A and D', '← and →').replace(/\b(Hold|hold) S\b/, '$1 ↓').replace('Hold A', 'Hold ←').replace('Hold D', 'Hold →')
 const turn = (id: string, radians: number) => $(id).setAttribute('transform', `rotate(${(radians * degrees).toFixed(1)})`)
 
 for (let a = 0; a < 360; a += 30) {
@@ -55,7 +58,7 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   text('warp', warp * speedUp > 1 ? `${warp * speedUp}x speed` : '')
   text('camera', camera)
   text('speed-up', `${speedUp}x`)
-  text('cue', s.result ? '' : g.cue)
+  text('cue', s.result ? '' : forTouch(g.cue))
   $('cue').classList.toggle('urgent', g.urgent)
 
   text('speed', Math.round(speed(s) * 3.6).toLocaleString('en'))
@@ -102,6 +105,7 @@ export function showResult(s: State) {
   const r = s.result!
   const box = $('result')
   box.hidden = false
+  $('pads').hidden = true
   box.className = r.ok ? 'ok' : 'lost'
   $('result-title').textContent = r.title
   $('result-reason').textContent = r.reason

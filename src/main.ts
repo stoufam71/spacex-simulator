@@ -1,7 +1,7 @@
 import { Sound } from './audio.ts'
 import { fly, pilot, startOf } from './guidance.ts'
 import { Hangar, MODELS } from './hangar.ts'
-import { $, resetHud, showResult, updateHud } from './hud.ts'
+import { $, forTouch, resetHud, showResult, updateHud } from './hud.ts'
 import { airDensity, DT, dynamicPressure, onPad, step, timeWarp, type Input, type Part, type State } from './sim.ts'
 import type { VehicleId } from './vehicles.ts'
 import { CAMERAS, View } from './view.ts'
@@ -14,6 +14,8 @@ const models = $<HTMLFormElement>('models')
 const paused = $<HTMLDialogElement>('paused')
 const speeds = setup.elements.namedItem('speed') as RadioNodeList // the menu choice is the only copy of the game speed
 const held = new Set<string>()
+const touches = new Map<number, string>() // finger on a flight button: the key it stands for
+const upright = matchMedia('(orientation: portrait) and (max-width: 600px)') // a phone held upright, too narrow to fly on
 
 let playing = false
 let looking = false // the rocket viewer is open
@@ -36,9 +38,9 @@ function preview() {
   if (falcon && choice().part === 'return') setup.querySelector<HTMLInputElement>('[value=full]')!.checked = true
   const { assisted } = choice()
   const id = falcon ? 'falcon' : 'starship' // the ship returns from space, so the menu shows the full stack
-  $('mode-note').textContent = !assisted
+  $('mode-note').textContent = forTouch(!assisted
     ? id === 'falcon' ? 'Nothing steadies the rocket. You stop every turn yourself.' : 'Nothing steadies the rocket, and you hold the hover yourself with throttle and tilt.'
-    : id === 'falcon' ? 'You light the landing burn, the rocket brakes. Let go of A and D to stop drifting.' : 'You light the landing burn, the rocket brakes and hovers. Let go of A and D to stop, hold S to lower it.'
+    : id === 'falcon' ? 'You light the landing burn, the rocket brakes. Let go of A and D to stop drifting.' : 'You light the landing burn, the rocket brakes and hovers. Let go of A and D to stop, hold S to lower it.')
   if (state.id !== id || state.phase !== 'pad' || state.result) {
     state = onPad(id, 'full', true)
     view.reset(state)
@@ -48,17 +50,38 @@ function preview() {
 function play() {
   const { id, part, assisted } = choice()
   state = startOf(id, part, assisted)
-  held.clear()
+  letGo()
   engineKey = wasUrgent = false
   playing = true
   paused.close()
   $('menu').hidden = $('result').hidden = true
-  $('hud').hidden = false
+  $('hud').hidden = $('pads').hidden = false
   view.reset(state)
   resetHud(state)
   sound.start()
   ;(document.activeElement as HTMLElement | null)?.blur()
+  turnPhone()
 }
+
+/** Forgets every pressed key and button. */
+function letGo() {
+  held.clear()
+  touches.clear()
+  showTouches()
+}
+
+function showTouches() {
+  const keys = [...touches.values()]
+  for (const b of $('pads').querySelectorAll<HTMLElement>('[data-key]')) b.classList.toggle('down', keys.includes(b.dataset.key!))
+}
+
+/** Stops the flight until the player has turned the phone sideways. */
+function turnPhone() {
+  if (upright.matches && document.body.classList.contains('touch')) pause()
+}
+
+const nextCamera = () => { camera = (camera + 1) % CAMERAS.length }
+const nextSpeed = () => { speeds.value = speeds.value === '8' ? '1' : String(Number(speeds.value) * 2) }
 
 function toMenu() {
   playing = false
@@ -71,13 +94,15 @@ function toMenu() {
 
 function setAuto(on: boolean) {
   auto = on
-  held.clear()
+  letGo()
   engineKey = false
   $('auto').hidden = !on
 }
 
 function pause() {
-  if (playing && !state.result && !paused.open) paused.showModal()
+  if (!playing || state.result || paused.open) return
+  letGo()
+  paused.showModal()
 }
 
 function showModel() {
@@ -112,7 +137,7 @@ models.addEventListener('change', showModel)
 models.addEventListener('submit', (e) => e.preventDefault())
 setup.addEventListener('submit', (e) => { e.preventDefault(); play() })
 setup.addEventListener('change', preview)
-$('resume').addEventListener('click', () => paused.close())
+$('resume').addEventListener('click', () => { paused.close(); sound.start() }) // iPads and phones stop the sound when you switch apps
 $('retry-paused').addEventListener('click', play)
 $('again').addEventListener('click', play)
 $('quit').addEventListener('click', toMenu)
@@ -131,21 +156,54 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyP' && !e.repeat) return paused.open ? paused.close() : pause()
   if (e.code === 'KeyR' && !e.repeat) return play()
   if (paused.open) return
-  if (e.code === 'KeyC' && !e.repeat) camera = (camera + 1) % CAMERAS.length // also after the flight ends
+  if (e.code === 'KeyC' && !e.repeat) nextCamera() // also after the flight ends
   if (state.result) return
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
   if (e.repeat) return
   if (e.code === 'Space') engineKey = true
-  if (e.code === 'KeyF') speeds.value = speeds.value === '8' ? '1' : String(Number(speeds.value) * 2)
+  if (e.code === 'KeyF') nextSpeed()
   held.add(e.code)
 })
 addEventListener('keyup', (e) => held.delete(e.code))
-addEventListener('blur', () => { held.clear(); pause() })
+addEventListener('blur', () => { letGo(); pause() })
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
+
+// Touch screens get buttons on the screen. They stand for the same keys.
+function useTouch() {
+  if (document.body.classList.contains('touch')) return
+  document.body.classList.add('touch')
+  preview()
+}
+addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') useTouch() }, true)
+upright.addEventListener('change', turnPhone)
+$('tap-speed').addEventListener('click', nextSpeed)
+$('tap-camera').addEventListener('click', nextCamera)
+$('tap-pause').addEventListener('click', pause)
+$('pads').addEventListener('contextmenu', (e) => e.preventDefault()) // a long press is just holding the button
+$('pads').addEventListener('pointerdown', (e) => {
+  const key = (e.target as Element).closest<HTMLElement>('[data-key]')?.dataset.key
+  if (!key) return
+  e.preventDefault()
+  if (key === 'Space') engineKey = true
+  touches.set(e.pointerId, key)
+  showTouches()
+})
+addEventListener('pointermove', (e) => {
+  // A thumb may slide from one arrow to the other. Slipping off a button keeps it held.
+  const from = touches.get(e.pointerId)
+  if (!from || from === 'Space') return
+  const key = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-key]')?.dataset.key
+  if (!key || key === from || key === 'Space') return
+  touches.set(e.pointerId, key)
+  showTouches()
+})
+for (const end of ['pointerup', 'pointercancel'] as const)
+  addEventListener(end, (e) => { if (touches.delete(e.pointerId)) showTouches() })
 
 function readInput(): Input {
   if (auto) return pilot(state)
-  const down = (...codes: string[]) => (codes.some((c) => held.has(c)) ? 1 : 0)
+  const pressed = new Set([...held, ...touches.values()])
+  const down = (...codes: string[]) => (codes.some((c) => pressed.has(c)) ? 1 : 0)
   return {
     steer: down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'),
     throttle: down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'),
@@ -191,6 +249,7 @@ function frame(now: number) {
   else view.render(state, dt, passed, playing ? CAMERAS[camera] : 'Menu')
 }
 
+if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch')
 preview()
 view.reset(state)
 let last = performance.now()

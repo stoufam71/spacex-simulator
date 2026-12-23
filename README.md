@@ -50,6 +50,10 @@ Every push to `main` runs the tests and publishes the game to GitHub Pages (`.gi
 
 The message at the top of the screen tells you what to do next.
 
+### Tablets and phones
+
+Flight buttons appear on touch screens: tilt under the left thumb, throttle and **Engine** under the right, with speed, camera and pause at the top. Hold a phone sideways. Tablets work either way round.
+
 ## Rocket viewer
 
 **Look at the rockets** in the menu shows each model up close: Falcon 9, its booster with the legs out, the full Starship stack, Super Heavy and Starship. Drag to rotate, right-drag or use two fingers to move, scroll or pinch to zoom.

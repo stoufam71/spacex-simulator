@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Booster Home: a rocket landing game</title>
   <meta name="description" content="Fly Falcon 9 or Super Heavy from liftoff to a pad landing or a tower catch, or bring Starship back from space.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1016'/%3E%3Cpath d='M16 4c3 3 4 7 4 11v6h-8v-6c0-4 1-8 4-11z' fill='%23f2f4f5'/%3E%3Cpath d='M13 22h6l-3 7z' fill='%23ff8a2b'/%3E%3C/svg%3E">
@@ -15,10 +15,28 @@
   <div id="hud" hidden>
     <div class="top">
       <div><b id="phase"></b><span id="clock"></span><span id="warp"></span></div>
-      <div class="keys"><kbd>F</kbd> Speed <span id="speed-up"></span> <kbd>C</kbd> <span id="camera"></span> <kbd>P</kbd> Pause <kbd>R</kbd> Retry</div>
+      <div class="keys">
+        <button type="button" tabindex="-1" id="tap-speed"><kbd>F</kbd> Speed <span id="speed-up"></span></button>
+        <button type="button" tabindex="-1" id="tap-camera"><kbd>C</kbd> <span id="camera"></span></button>
+        <button type="button" tabindex="-1" id="tap-pause"><kbd>P</kbd> Pause</button>
+        <span class="key"><kbd>R</kbd> Retry</span>
+      </div>
     </div>
     <div id="cue" role="status"></div>
     <div class="bottom">
+      <div id="pads">
+        <div>
+          <button type="button" tabindex="-1" data-key="KeyA" aria-label="Tilt left">←</button>
+          <button type="button" tabindex="-1" data-key="KeyD" aria-label="Tilt right">→</button>
+        </div>
+        <div>
+          <div class="throttle">
+            <button type="button" tabindex="-1" data-key="KeyW" aria-label="Throttle up">↑</button>
+            <button type="button" tabindex="-1" data-key="KeyS" aria-label="Throttle down">↓</button>
+          </div>
+          <button type="button" tabindex="-1" data-key="Space" class="go">Engine</button>
+        </div>
+      </div>
       <section class="dials">
         <div class="stat"><label>Speed</label><output id="speed"></output><small>km/h</small></div>
         <div class="stat"><label>Altitude</label><output id="altitude"></output><small id="altitude-unit"></small></div>
@@ -87,7 +105,7 @@
       </fieldset>
       <button type="submit" class="go">Start flight</button>
       <button type="button" id="look">Look at the rockets</button>
-      <p class="controls"><kbd>W</kbd><kbd>S</kbd> throttle <kbd>A</kbd><kbd>D</kbd> tilt <kbd>Space</kbd> engines <kbd>F</kbd> speed <kbd>C</kbd> camera <kbd>P</kbd> pause <kbd>R</kbd> retry <kbd>M</kbd> mute</p>
+      <p class="controls keyboard"><kbd>W</kbd><kbd>S</kbd> throttle <kbd>A</kbd><kbd>D</kbd> tilt <kbd>Space</kbd> engines <kbd>F</kbd> speed <kbd>C</kbd> camera <kbd>P</kbd> pause <kbd>R</kbd> retry <kbd>M</kbd> mute</p>
       <p class="fine">Fan-made game. Not affiliated with SpaceX.</p>
     </form>
   </main>
@@ -111,6 +129,7 @@
 
   <dialog id="paused">
     <h2>Paused</h2>
+    <p class="sideways">Turn your phone sideways to fly.</p>
     <button id="resume" class="go">Resume</button>
     <button id="retry-paused">Retry</button>
     <button id="quit">Back to menu</button>
