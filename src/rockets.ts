@@ -206,39 +206,47 @@ function gridFin(w: number, h: number, cells: number, depth: number) {
   return mergeGeometries(parts)
 }
 
-// Falcon's landing leg, in metres from its hinge
-const LEG = { length: 9.2, open: 2.02, strutTop: 5, strutEnd: 7.9, strutOut: 0.25, stages: 5, stage: 2.7 }
+// Falcon's landing leg, in metres from its hinges: an A-frame with a narrow foot and two arms that meet the next legs at the base.
+// `axis` is how far the line through both hinges is from the rocket's centre, `arch` the height of the opening between the arms.
+const LEG = { length: 9.7, open: 1.98, axis: 1.435, arch: 4.3, wide: 1.36, deep: 0.58, strutTop: 5.5, strutEnd: 8.2, strutOut: 0.27, stages: 5, stage: 2.7 }
 
-/** The leg's shell: a deep trough that closes over the strut when folded, against a hull of radius r. */
+/** Where the sole is, y metres up the leg. The cut lies flat on the pad when the leg is open. */
+const soleAt = (r: number, y: number) => r + 0.3 - LEG.axis + (y - 9.25) / Math.tan(LEG.open)
+
+/** The leg's shell, folded against a hull of radius r: a flat face with slanted sides, hollow behind for the strut. */
 function legShell(r: number) {
-  const rows = 40, across = 16
-  const points: number[] = [], index: number[] = []
-  const ring = (across + 1) * 2
-  for (let j = 0; j <= rows; j++) {
-    const t = j / rows
-    const half = THREE.MathUtils.lerp(1.05, 0.44, Math.min(1, t * 1.25) ** 0.8)
-    const deep = Math.min(THREE.MathUtils.lerp(0.4, 0.62, Math.min(1, t * 5)), 0.48 - (t * LEG.length - 8.78) / 2) // stays inside the slanted foot
-    const hollow = (deep - 0.08) * (1 - THREE.MathUtils.smoothstep(t, 0.87, 0.91)) // solid at the foot
-    for (let i = 0; i < ring; i++) {
-      const outer = i <= across
-      const u = outer ? (i / across) * 2 - 1 : 1 - ((i - across - 1) / across) * 2
-      const z = u * (outer ? half : half - 0.11)
-      points.push(Math.sqrt(r * r - z * z) - r + (outer ? deep : hollow) * (1 - Math.abs(u) ** 5), t * LEG.length, z)
-      if (j < rows) {
+  const { smoothstep, lerp } = THREE.MathUtils
+  const rows = 60, inside = 8
+  const halves = [1, -1].map((side) => {
+    const points: number[] = [], index: number[] = []
+    const ring = 4 + inside
+    for (let j = 0; j <= rows + 1; j++) {
+      const y = (Math.min(j, rows) / rows) * LEG.length
+      const edge = lerp(LEG.wide, 0.42, Math.min(1, y / 8.6)) - 0.16 * Math.max(0, y - 8.8)
+      const gap = Math.max(0, 1 - y / LEG.arch) ** 0.7 * (LEG.wide - 0.2)
+      const face = edge * lerp(0.86, 0.55, Math.min(1, y / LEG.arch))
+      const hull = (z: number) => Math.sqrt((r + 0.02) ** 2 - z * z) - LEG.axis
+      const front = r + lerp(-0.06, LEG.deep, Math.min(1, y / 5) ** 0.8) - LEG.axis, rim = hull(edge) + 0.2
+      const outer = (z: number) => Math.min(z < face ? front : lerp(front, rim, (z - face) / (edge - face)), soleAt(r, y))
+      const hollow = smoothstep(y, 3.4, 4.4) * (1 - smoothstep(y, 8.45, 8.7))
+      const back = (z: number) => lerp(hull(z), Math.max(hull(z), outer(z) - 0.08), hollow)
+      const zs = [gap, Math.max(gap, face), edge, edge]
+      for (let i = 0; i < ring; i++) {
+        const z = i < 4 ? zs[i] : lerp(edge - 0.07 * hollow, gap, (i - 4) / (inside - 1))
+        points.push(i === 3 ? hull(z) : i < 3 && j <= rows ? outer(z) : back(z), y, side * z) // the extra last row closes the tip
+        if (j > rows) continue
         const a = j * ring + i, b = j * ring + ((i + 1) % ring)
-        index.push(a, a + ring, b, b, a + ring, b + ring)
+        if (side > 0) index.push(a, a + ring, b, b, a + ring, b + ring)
+        else index.push(a, b, a + ring, b, b + ring, a + ring)
       }
     }
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
-  g.setIndex(index)
-  return toCreasedNormals(g, 0.7)
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+    g.setIndex(index)
+    return g
+  })
+  return toCreasedNormals(mergeGeometries(halves), 0.5)
 }
-
-/** A plate with the given outline in the leg's side view, centred on z. */
-const legPlate = (outline: [number, number][], width: number, z = 0) =>
-  new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), { depth: width, bevelEnabled: false }).translate(0, 0, z - width / 2)
 
 export interface Rocket {
   id: VehicleId
@@ -362,35 +370,26 @@ export function buildRocket(id: VehicleId): Rocket {
     const base: THREE.BufferGeometry[] = [new THREE.TorusGeometry(r - 0.02, 0.05, 8, 64).rotateX(Math.PI / 2), new THREE.TorusGeometry(0.64, 0.025, 8, 48).rotateX(Math.PI / 2)]
     for (let i = 0; i < 8; i++) base.push(box(r - 0.68, 0.09, 0.035).translate((r + 0.64) / 2, 0, 0).rotateY(((i + 0.5) / 8) * Math.PI * 2))
     add(booster, mergeGeometries(base), metal, 0, 0.53)
-    const leg = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.5, metalness: 0.2 })
+    const leg = new THREE.MeshStandardMaterial({ color: 0x27292c, roughness: 0.5, metalness: 0.2 })
     const wornMetal = new THREE.MeshStandardMaterial({ color: 0x5d6064, roughness: 0.6, metalness: 0.6 })
-    const shell = legShell(r)
-    // The blunt foot. Its sole is cut at an angle, so it lies flat on the pad when the leg is open.
-    const foot = legPlate([[-0.05, 8.2], [0.6, 8.2], [0.51, 8.78], [0.06, 9.68], [-0.05, 9.68]], 0.84)
-    const sole = mergeGeometries([
-      legPlate([[0.51, 8.78], [0.56, 8.8], [0.11, 9.7], [0.06, 9.68]], 0.96),
-      ...[-0.44, 0.44].map((z) => legPlate([[0.02, 8.55], [0.56, 8.72], [0.1, 9.66], [0.02, 9.66]], 0.04, z)),
-    ])
-    // Brackets that hold the folded leg to the hull
-    const half = [0.72, 0.52]
-    const brackets = mergeGeometries([3, 5.8].flatMap((y, k) => [-1, 1].map((side) =>
-      new THREE.ConeGeometry(0.3, 0.85, 3).scale(0.45, 1, 1).translate(0.1, y, side * half[k]))))
+    const shell = legShell(r), strutX = r - LEG.axis + LEG.strutOut
+    const stud = new THREE.SphereGeometry(0.16, 24, 12).scale(0.4, 1, 1).rotateZ(LEG.open - Math.PI / 2) // on the sole
+    // Pointed cap on the hull above the folded foot. It stays there when the leg opens.
+    const cap = new THREE.CylinderGeometry(0.06, 0.4, 1, 4, 1).rotateY(Math.PI / 4).scale(0.5, 1, 1)
     for (let i = 0; i < 4; i++) {
-      const pivot = mount((i * Math.PI) / 2 + Math.PI / 4, 1.2, r + 0.08)
+      const pivot = mount((i * Math.PI) / 2 + Math.PI / 4, 1.2, LEG.axis)
       const hinge = new THREE.Group()
       add(hinge, shell, leg)
-      add(hinge, foot, leg)
-      add(hinge, sole, wornMetal)
-      add(hinge, brackets, leg)
-      add(hinge, tube(0.13, 0.7, 0.13, 16).rotateX(Math.PI / 2), metal, LEG.strutOut, LEG.strutEnd) // strut pin
-      add(pivot, tube(0.13, 1.9, 0.13, 16).rotateX(Math.PI / 2), dark, -0.05) // hinge pin
-      add(pivot, box(0.4, 0.55, 0.5), dark, 0, LEG.strutTop) // strut mount
-
+      add(hinge, stud, dark, soleAt(r, 9.25) - 0.02, 9.25)
+      add(hinge, tube(0.13, 0.5, 0.13, 16).rotateX(Math.PI / 2), metal, strutX, LEG.strutEnd) // strut pin
+      for (const side of [-1, 1]) add(pivot, tube(0.13, 0.34, 0.13, 16).rotateX(Math.PI / 2), wornMetal, 0.05, 0, side * (LEG.wide - 0.12)) // hinge pins
+      add(pivot, box(0.4, 0.55, 0.5), dark, r - LEG.axis + 0.08, LEG.strutTop) // strut mount
+      add(pivot, cap, leg, r - LEG.axis, LEG.length + 0.52)
       pivot.add(hinge)
 
       // Telescoping strut: thin at the hull, each stage slides out into a thicker one
       const strut = new THREE.Group()
-      strut.position.set(LEG.strutOut, LEG.strutTop, 0)
+      strut.position.set(strutX, LEG.strutTop, 0)
       for (let k = 0; k < LEG.stages; k++) {
         const w = 0.14 + k * 0.025
         const stage = add(strut, tube(w, LEG.stage, w, 20).translate(0, LEG.stage / 2, 0), leg)
@@ -468,7 +467,8 @@ export function buildRocket(id: VehicleId): Rocket {
         const a = ease * LEG.open
         hinge.rotation.z = -a
         const sin = Math.sin(a), cos = Math.cos(a)
-        const dx = LEG.strutOut * (cos - 1) + LEG.strutEnd * sin, dy = LEG.strutEnd * cos - LEG.strutOut * sin - LEG.strutTop
+        const x = strut.position.x
+        const dx = x * (cos - 1) + LEG.strutEnd * sin, dy = LEG.strutEnd * cos - x * sin - LEG.strutTop
         strut.rotation.z = Math.atan2(-dx, dy)
         const slide = (Math.hypot(dx, dy) - LEG.stage) / (LEG.stages - 1)
         strut.children.forEach((stage, k) => { stage.position.y = k * slide })
