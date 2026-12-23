@@ -13,7 +13,7 @@ import { noiseTexture, Sky, SUN } from './sky.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
 
 const LOWEST = -1, HIGHEST = 1.45 // how far the chase camera can go below and above the rocket, radians
-export const CAMERAS = ['Chase', 'Ground', 'Onboard'] as const
+export const CAMERAS = ['Chase', 'Ground', 'Steady ground', 'Onboard'] as const
 export type CameraMode = (typeof CAMERAS)[number] | 'Menu'
 
 const clamp = THREE.MathUtils.clamp
@@ -251,7 +251,7 @@ export class View {
     const falling = s.upper && windY > 0.5
     const push = (airDensity(s.y) * speed(s) ** 2) / 2
     m.wake.update(this.time, falling ? (s.id === 'falcon' ? 0.6 * smoothstep(heat, 6e6, 1.1e8) : smoothstep(heat, 6e6, 2.6e8)) : 0, smoothstep(s.y, 16_000, 40_000), power,
-      falling ? 0.4 * smoothstep(push, 9_000, 60_000) * smoothstep(16_000 - s.y, 0, 4_000) : 0, windX, windY, this.camera)
+      falling ? 0.4 * smoothstep(push, 9_000, 60_000) * smoothstep(16_000 - s.y, 0, 4_000) : 0, windX, windY)
     this.smoke.update(moving ? (simDt > 0 ? simDt : dt) : 0, this.camera)
     this.debris.update(moving ? dt : 0)
     this.composer.render(dt)
@@ -275,6 +275,7 @@ export class View {
 
   private aim(s: State, rocket: Rocket, dt: number, mode: CameraMode, power: number) {
     const v = VEHICLES[s.id]
+    const ground = mode === 'Ground' || mode === 'Steady ground'
     const cut = mode !== this.lastMode
     this.lastMode = mode
     // Glide to the new framing when the stages part and when the landing starts
@@ -307,7 +308,7 @@ export class View {
         target.x += length * 0.44 * Math.cos(a) // leave room for the menu on the right
         target.z -= length * 0.44 * Math.sin(a)
         want.y -= length * 0.2
-      } else if (mode === 'Ground') {
+      } else if (ground) {
         const x = returning(s) ? v.target.x : 0
         this.camera.position.set(x + 170, 7, 430)
         const far = Math.hypot(cx - this.camera.position.x, cy, 430)
@@ -325,7 +326,7 @@ export class View {
         target.y -= length * (this.drop + 0.07 * pad)
       }
       if (cut) this.offset.copy(want)
-      if (mode !== 'Ground') {
+      if (!ground) {
         this.offset.lerp(want, glide)
         this.camera.position.copy(target)
         if (mode === 'Chase') {
@@ -348,7 +349,7 @@ export class View {
     // Shake from engines, air and blasts
     const air = Math.min(1, airDensity(s.y) / 1.2)
     this.shake *= Math.exp(-dt * 1.8)
-    const amount = calm.matches ? 0 : (power * 0.0016 * (0.25 + air) + s.stress ** 3 * 0.004 * (s.result ? 0 : 1) + this.shake * 0.02) * (mode === 'Menu' ? 0 : fov / 40)
+    const amount = calm.matches || mode === 'Steady ground' ? 0 : (power * 0.0016 * (0.25 + air) + s.stress ** 3 * 0.004 * (s.result ? 0 : 1) + this.shake * 0.02) * (mode === 'Menu' ? 0 : fov / 40)
     const t = this.time * 23
     this.camera.rotateX(amount * (Math.sin(t * 1.3) + Math.sin(t * 2.9 + 1)))
     this.camera.rotateY(amount * (Math.sin(t * 1.7 + 2) + Math.sin(t * 3.1)))
@@ -385,14 +386,16 @@ export class View {
         const a = Math.random() * Math.PI * 2
         const push = (45 + Math.random() * 75) * (1 - by / (reach * 1.8)) * Math.min(1.5, 0.6 + spread * 0.25)
         const pad = s.phase === 'pad' || s.phase === 'ascent'
+        if (!pad && Math.random() < 0.5) continue // landings: a thin, low sheet of dust, so the touchdown stays in view
         this.smoke.add({
           x: nx - Math.sin(s.tilt) * by + Math.cos(a) * spread * 3, z: Math.sin(a) * spread * 3, y: 2,
-          vx: Math.cos(a) * push, vz: Math.sin(a) * push * 0.8, vy: 3 + Math.random() * 11,
-          size: 5 * big, grow: (pad ? 9 : 6) * big, life: pad ? 7 + Math.random() * 5 : 4 + Math.random() * 3,
-          alpha: pad ? 0.62 : 0.4, shade: pad ? 0.95 : 0.78, heat: Math.random() < 0.3 ? 0.7 : 0.1,
+          vx: Math.cos(a) * push, vz: Math.sin(a) * push * 0.8, vy: pad ? 3 + Math.random() * 11 : Math.random() * 2,
+          size: (pad ? 5 : 2.5) * big, grow: (pad ? 9 : 3) * big, life: pad ? 7 + Math.random() * 5 : 1.6 + Math.random() * 1.4,
+          alpha: pad ? 0.62 : 0.2, shade: pad ? 0.95 : 0.78, heat: Math.random() < 0.3 ? (pad ? 0.7 : 0.35) : 0.1,
         })
       }
-      if (s.y < 26_000 && s.phase !== 'pad' && Math.random() < 0.65) {
+      const clear = s.phase === 'landing' ? THREE.MathUtils.smoothstep(s.y, 250, 1500) : 1 // no trail near the ground: the rocket would sink into it
+      if (s.y < 26_000 && s.phase !== 'pad' && Math.random() < 0.65 * clear) {
         const back = Math.random() * dt
         const length = 12 + 22 * spread
         this.smoke.add({

@@ -43,7 +43,7 @@ Every push to `main` runs the tests and publishes the game to GitHub Pages (`.gi
 | `A` / `D` or `←` / `→` | Tilt left / right |
 | `Space` | Launch, separate the stages, engines on / off |
 | `F` | Game speed: 1x, 2x, 4x, 8x |
-| `C` | Camera: Chase, Ground, Onboard. Also works after the flight ends |
+| `C` | Camera: Chase, Ground, Steady ground (never shakes), Onboard. Also works after the flight ends |
 | Drag, `V` | Turn the Chase camera around the rocket, put it back |
 | `P` | Pause |
 | `R` | Retry |
