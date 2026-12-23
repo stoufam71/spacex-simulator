@@ -207,24 +207,23 @@ function gridFin(w: number, h: number, cells: number, depth: number) {
 }
 
 // Falcon's landing leg, in metres from its hinge
-const LEG = { length: 9.2, open: 2.02, strutTop: 5.6, strutEnd: 8.3, stages: 5, stage: 2.6 }
+const LEG = { length: 9.2, open: 2.02, strutTop: 5, strutEnd: 7.9, strutOut: 0.25, stages: 5, stage: 2.7 }
 
-/** The leg's outer shell: wide at the hinge, narrow at the foot, curved to lie flat on a hull of radius r. */
+/** The leg's shell: a deep trough that closes over the strut when folded, against a hull of radius r. */
 function legShell(r: number) {
-  const rows = 20, across = 12
+  const rows = 40, across = 16
   const points: number[] = [], index: number[] = []
-  const ring = across * 2
+  const ring = (across + 1) * 2
   for (let j = 0; j <= rows; j++) {
     const t = j / rows
-    const end = j === 0 || j === rows ? 0.02 : 1 // closes both ends
-    const half = THREE.MathUtils.lerp(1.05, 0.3, t ** 0.85) * end
-    const thick = THREE.MathUtils.lerp(0.34, 0.2, t) * end
+    const half = THREE.MathUtils.lerp(1.05, 0.44, Math.min(1, t * 1.25) ** 0.8)
+    const deep = Math.min(THREE.MathUtils.lerp(0.4, 0.62, Math.min(1, t * 5)), 0.48 - (t * LEG.length - 8.78) / 2) // stays inside the slanted foot
+    const hollow = (deep - 0.08) * (1 - THREE.MathUtils.smoothstep(t, 0.87, 0.91)) // solid at the foot
     for (let i = 0; i < ring; i++) {
       const outer = i <= across
-      const u = outer ? (i / across) * 2 - 1 : 1 - ((i - across) / across) * 2
-      const z = u * half
-      const hull = Math.sqrt(r * r - z * z) - r
-      points.push(hull + (outer ? thick * (1 - Math.abs(u) ** 3) : 0), t * LEG.length, z)
+      const u = outer ? (i / across) * 2 - 1 : 1 - ((i - across - 1) / across) * 2
+      const z = u * (outer ? half : half - 0.11)
+      points.push(Math.sqrt(r * r - z * z) - r + (outer ? deep : hollow) * (1 - Math.abs(u) ** 5), t * LEG.length, z)
       if (j < rows) {
         const a = j * ring + i, b = j * ring + ((i + 1) % ring)
         index.push(a, a + ring, b, b, a + ring, b + ring)
@@ -237,17 +236,9 @@ function legShell(r: number) {
   return toCreasedNormals(g, 0.7)
 }
 
-/** Rails and ribs on the leg's inner side, hidden against the hull until it opens. */
-function legFrame() {
-  const rail = (y0: number, z0: number, y1: number, z1: number, w: number) => {
-    const g = box(w, Math.hypot(y1 - y0, z1 - z0), w)
-    return g.rotateX(Math.atan2(z1 - z0, y1 - y0)).translate(-0.16, (y0 + y1) / 2, (z0 + z1) / 2)
-  }
-  const half = (y: number) => THREE.MathUtils.lerp(0.78, 0.14, y / LEG.length)
-  const parts = [-1, 1].map((side) => rail(0, side * half(0), LEG.length - 0.2, side * half(LEG.length), 0.16))
-  for (const y of [1.4, 3, 4.6, 6.2]) parts.push(rail(y, -half(y), y, half(y), 0.1), rail(y, -half(y), y + 1.6, half(y + 1.6), 0.07))
-  return mergeGeometries(parts)
-}
+/** A plate with the given outline in the leg's side view, centred on z. */
+const legPlate = (outline: [number, number][], width: number, z = 0) =>
+  new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), { depth: width, bevelEnabled: false }).translate(0, 0, z - width / 2)
 
 export interface Rocket {
   id: VehicleId
@@ -318,7 +309,7 @@ export function buildRocket(id: VehicleId): Rocket {
   const L = v.length
   const r = v.radius
   const fins: THREE.Object3D[] = []
-  const legs: { hinge: THREE.Object3D; foot: THREE.Object3D; strut: THREE.Object3D }[] = []
+  const legs: { hinge: THREE.Object3D; strut: THREE.Object3D }[] = []
   let flaps: Flap[] = []
   let deploy = 0
   let lean = 1 // share of the tilt left after touchdown, as the rocket settles onto its legs
@@ -372,35 +363,41 @@ export function buildRocket(id: VehicleId): Rocket {
     for (let i = 0; i < 8; i++) base.push(box(r - 0.68, 0.09, 0.035).translate((r + 0.64) / 2, 0, 0).rotateY(((i + 0.5) / 8) * Math.PI * 2))
     add(booster, mergeGeometries(base), metal, 0, 0.53)
     const leg = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.5, metalness: 0.2 })
+    const wornMetal = new THREE.MeshStandardMaterial({ color: 0x5d6064, roughness: 0.6, metalness: 0.6 })
     const shell = legShell(r)
-    const frame = legFrame()
+    // The blunt foot. Its sole is cut at an angle, so it lies flat on the pad when the leg is open.
+    const foot = legPlate([[-0.05, 8.2], [0.6, 8.2], [0.51, 8.78], [0.06, 9.68], [-0.05, 9.68]], 0.84)
+    const sole = mergeGeometries([
+      legPlate([[0.51, 8.78], [0.56, 8.8], [0.11, 9.7], [0.06, 9.68]], 0.96),
+      ...[-0.44, 0.44].map((z) => legPlate([[0.02, 8.55], [0.56, 8.72], [0.1, 9.66], [0.02, 9.66]], 0.04, z)),
+    ])
+    // Brackets that hold the folded leg to the hull
+    const half = [0.72, 0.52]
+    const brackets = mergeGeometries([3, 5.8].flatMap((y, k) => [-1, 1].map((side) =>
+      new THREE.ConeGeometry(0.3, 0.85, 3).scale(0.45, 1, 1).translate(0.1, y, side * half[k]))))
     for (let i = 0; i < 4; i++) {
       const pivot = mount((i * Math.PI) / 2 + Math.PI / 4, 1.2, r + 0.08)
       const hinge = new THREE.Group()
       add(hinge, shell, leg)
-      add(hinge, frame, dark)
-      add(pivot, tube(0.13, 1.9, 0.13, 16).rotateX(Math.PI / 2), metal, -0.05) // hinge pin
-      add(pivot, box(0.3, 0.7, 0.55), dark, -0.1, LEG.strutTop) // strut mount
+      add(hinge, foot, leg)
+      add(hinge, sole, wornMetal)
+      add(hinge, brackets, leg)
+      add(hinge, tube(0.13, 0.7, 0.13, 16).rotateX(Math.PI / 2), metal, LEG.strutOut, LEG.strutEnd) // strut pin
+      add(pivot, tube(0.13, 1.9, 0.13, 16).rotateX(Math.PI / 2), dark, -0.05) // hinge pin
+      add(pivot, box(0.4, 0.55, 0.5), dark, 0, LEG.strutTop) // strut mount
 
-      // The foot turns on its ankle: flat against the leg when folded, flat on the pad when open.
-      const foot = new THREE.Group()
-      foot.position.y = LEG.length
-      add(foot, tube(0.62, 0.08, 0.62, 32), metal, 0, -0.26)
-      add(foot, tube(0.6, 0.14, 0.24, 32), dark, 0, -0.15)
-      add(foot, tube(0.13, 0.62, 0.13, 16).rotateX(Math.PI / 2), metal)
-      hinge.add(foot)
       pivot.add(hinge)
 
-      // Telescoping strut: each stage slides out of the one before
+      // Telescoping strut: thin at the hull, each stage slides out into a thicker one
       const strut = new THREE.Group()
-      strut.position.set(-0.1, LEG.strutTop, 0)
+      strut.position.set(LEG.strutOut, LEG.strutTop, 0)
       for (let k = 0; k < LEG.stages; k++) {
-        const w = 0.2 - k * 0.025
-        const stage = add(strut, tube(w, LEG.stage, w, 20).translate(0, LEG.stage / 2, 0), k % 2 ? dark : metal)
-        add(stage, tube(w + 0.025, 0.12, w + 0.025, 20), metal, 0, LEG.stage - 0.06) // collar
+        const w = 0.14 + k * 0.025
+        const stage = add(strut, tube(w, LEG.stage, w, 20).translate(0, LEG.stage / 2, 0), leg)
+        add(stage, tube(w + 0.025, 0.14, w + 0.025, 20), dark, 0, 0.07) // collar
       }
       pivot.add(strut)
-      legs.push({ hinge, foot, strut })
+      legs.push({ hinge, strut })
     }
 
     const clean = new THREE.MeshStandardMaterial({ map: white(0), roughness: 0.38, metalness: 0.05 })
@@ -467,11 +464,11 @@ export function buildRocket(id: VehicleId): Rocket {
       const down = s.upper && s.phase === 'landing' && s.y < 700 ? 1 : 0
       deploy = dt === 0 || s.t === 0 ? down : Math.max(0, Math.min(1, deploy + (down ? dt / 2 : -1)))
       const ease = deploy * deploy * (3 - 2 * deploy)
-      for (const { hinge, foot, strut } of legs) {
+      for (const { hinge, strut } of legs) {
         const a = ease * LEG.open
         hinge.rotation.z = -a
-        foot.rotation.z = THREE.MathUtils.lerp(Math.PI / 2, LEG.open, ease)
-        const dx = Math.sin(a) * LEG.strutEnd, dy = Math.cos(a) * LEG.strutEnd - LEG.strutTop
+        const sin = Math.sin(a), cos = Math.cos(a)
+        const dx = LEG.strutOut * (cos - 1) + LEG.strutEnd * sin, dy = LEG.strutEnd * cos - LEG.strutOut * sin - LEG.strutTop
         strut.rotation.z = Math.atan2(-dx, dy)
         const slide = (Math.hypot(dx, dy) - LEG.stage) / (LEG.stages - 1)
         strut.children.forEach((stage, k) => { stage.position.y = k * slide })
