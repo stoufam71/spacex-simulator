@@ -525,7 +525,7 @@ export class Satellites {
     for (const a of this.list) {
       if (a.age === 0) { // still guided by the ship
         a.out += a.push * dt
-        const up = above + a.side * 0.3
+        const up = above + a.side * 0.24
         a.x = -a.out * cos + up * sin
         a.y = a.out * sin + up * cos
         a.group.rotation.z = -s.tilt

@@ -33,6 +33,8 @@ export interface Vehicle {
   turn: { start: number; scale: number; max: number } // ascent tilt programme
 }
 
+export const ARMS_Y = 97.4 // the tower's catch arms, their rails are 0.35 m higher
+
 export const VEHICLES = {
   falcon: {
     name: 'Falcon 9',
@@ -40,7 +42,7 @@ export const VEHICLES = {
     prop: 396_000,
     upperMass: 126_000,
     reserve: 70_000,
-    length: 45,
+    length: 47.5,
     radius: 1.83,
     ref: 16,
     engineThrust: 845_000,
@@ -84,7 +86,7 @@ export const VEHICLES = {
     entryBurn: null,
     landingAltitude: 5_000,
     launchBase: 20,
-    target: { x: 0, y: 37.2 }, // hangs from its grid fins
+    target: { x: 0, y: ARMS_Y + 0.35 - 64.83 }, // hangs from the pins under two of its grid fins
     limits: { sink: 5, drift: 2.5, tilt: 5 * deg, miss: 5 },
     turn: { start: 500, scale: 24_000, max: 68 * deg },
   },
@@ -107,7 +109,7 @@ VEHICLES.ship = {
   bendLimit: Infinity, // built to fly sideways: heat is what breaks it
   loadLimit: 54_000_000, // here: heating (dynamic pressure x speed) with the belly facing the airflow, W/m²
   landingAltitude: 2_500,
-  target: { x: 0, y: 60 },
+  target: { x: 0, y: ARMS_Y + 0.35 - 38.9 }, // hangs from its catch pins
 }
 
 export const COAST_X = 700 // east of this line is ocean

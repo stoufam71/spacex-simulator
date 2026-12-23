@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { buildFalconPad } from './falconPad.ts'
 import { buildStarshipPad } from './starshipPad.ts'
-import { TOWER_X, VEHICLES, type VehicleId } from './vehicles.ts'
+import { ARMS_Y, TOWER_X, VEHICLES, type VehicleId } from './vehicles.ts'
 
 export const steel = new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 0.6, metalness: 0.6 })
 export const black = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.6, metalness: 0.5 })
@@ -173,7 +173,7 @@ export function buildSite(id: VehicleId): Site {
     mesh(group, [box(3.4, 146, 3.4, TOWER_X - 2, 73, 0), box(13, 1, 13, TOWER_X, 146, 0), tube(0.3, 14, TOWER_X, 153, 0)], steel)
     beacon(TOWER_X, 160.5, 0)
 
-    const armY = v.target.y + v.length - 12.1
+    const armY = ARMS_Y
     release = buildStarshipPad(group, armY)
     mesh(group, [box(3, 13, 15, TOWER_X + 6.5, armY - 4, 0), box(15, 9, 3, TOWER_X, armY - 4, 7.4), box(15, 9, 3, TOWER_X, armY - 4, -7.4)], steel)
     arms = [-1, 1].map((side) => {
@@ -186,7 +186,7 @@ export function buildSite(id: VehicleId): Site {
       }
       parts.push(tube(0.9, 11, 0, -4, 0), box(1, 7.4, 1.6, 29.4, -4, 0)) // hinge post and end plate
       mesh(arm, parts, black)
-      mesh(arm, box(17, 0.35, 0.8, 18, 0.17, -side * 0.5), new THREE.MeshStandardMaterial({ color: 0xb98a2a, roughness: 0.6 }))
+      mesh(arm, box(17, 0.35, 1.5, 18, 0.17, -side * 0.87), new THREE.MeshStandardMaterial({ color: 0xb98a2a, roughness: 0.6 }))
       group.add(arm)
       return arm
     })
