@@ -147,6 +147,130 @@ interface Puff {
 
 const MAX = 1500
 
+/** The air a booster falls into, engines first: a glowing shock under the engines that streams up the hull, and vapour off the fin tips. */
+export class Wake {
+  readonly group = new THREE.Group()
+  private glow: THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial>
+  private vapour: THREE.ShaderMaterial
+  private trails: THREE.Mesh[]
+
+  constructor(noise: THREE.Texture, r: number, tips: THREE.Vector3[]) {
+    const low = new THREE.Vector3(-3.2, -1.8, -3.2).multiplyScalar(r), high = new THREE.Vector3(3.2, 11, 3.2).multiplyScalar(r)
+    const size = high.clone().sub(low), middle = high.clone().add(low).multiplyScalar(0.5)
+    this.glow = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z).translate(middle.x, middle.y, middle.z), new THREE.ShaderMaterial({
+      uniforms: {
+        uHeat: { value: 0 }, uTime: { value: 0 }, uThin: { value: 0 }, uBurn: { value: 0 }, uLean: { value: 0 },
+        uEye: { value: new THREE.Vector3() }, uLow: { value: low }, uHigh: { value: high }, uRadius: { value: r }, uNoise: { value: noise },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vP;
+        void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      // Adds up the glow along each line of sight, like the ship's plasma. Lengths are in hull radii.
+      fragmentShader: /* glsl */ `
+        uniform float uHeat, uTime, uThin, uBurn, uLean, uRadius;
+        uniform vec3 uEye, uLow, uHigh;
+        uniform sampler2D uNoise;
+        varying vec3 vP;
+        const float STEPS = 28.0;
+        void main() {
+          vec3 ray = normalize(vP - uEye) + 1e-6;
+          vec3 back = max((vP - uLow) / ray, (vP - uHigh) / ray);
+          float to = min(min(back.x, min(back.y, back.z)), distance(vP, uEye));
+          vec3 start = vP - ray * to;
+          // Stop at the hull
+          float qa = max(dot(ray.xz, ray.xz), 1e-5), qb = dot(start.xz, ray.xz);
+          float root = qb * qb - qa * (dot(start.xz, start.xz) - uRadius * uRadius);
+          if (root > 0.0) {
+            float hit = (-qb - sqrt(root)) / qa;
+            if (hit > 0.0 && start.y + ray.y * hit > 0.0) to = min(to, hit);
+          }
+          float stride = to / STEPS;
+          float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          vec3 glow = vec3(0.0);
+          for (float i = 0.0; i < STEPS; i++) {
+            vec3 p = (start + ray * (i + jitter) * stride) / uRadius;
+            float up = max(p.y, 0.0);
+            p.x -= uLean * up * 0.8; // the wind bends it to one side
+            float across = length(p.xz);
+            float turn = atan(p.z, p.x) / 6.2831853;
+            float streak = textureLod(uNoise, vec2(turn * 5.0, up * 0.05 - uTime * 1.5), 0.0).r;
+            float wisp = textureLod(uNoise, vec2(turn * 2.0 + 0.4, up * 0.11 - uTime * 0.9), 0.0).g;
+
+            // Bowl-shaped shock standing off the engines. The landing burn pushes it away.
+            float bowl = (p.y + 0.62 - 0.42 * across * across + 0.1 * wisp) / 0.2;
+            float shock = exp(-bowl * bowl) * smoothstep(1.55, 0.9, across) * (0.7 + 0.6 * wisp) * (1.0 - 0.9 * uBurn);
+
+            // Hot air that wraps the hull, widens and breaks up into streaks
+            float width = 0.1 + 0.045 * up;
+            float sheet = (across - 1.08 - 0.05 * up - (wisp - 0.5) * 0.09 * up) / width;
+            float torn = mix(1.0, 2.4 * smoothstep(0.38, 0.75, 0.65 * streak + 0.35 * wisp), smoothstep(0.0, 2.5, up));
+            float sheath = exp(-sheet * sheet) * smoothstep(-0.35, 0.1, p.y) * exp(-up / mix(1.6, 3.4, uHeat)) * smoothstep(10.5, 7.0, up) * torn;
+
+            vec3 hot = mix(vec3(1.0, 0.36, 0.09), vec3(1.0, 0.25, 0.4), uThin);
+            vec3 cool = mix(vec3(1.0, 0.2, 0.05), vec3(0.7, 0.2, 0.75), uThin);
+            glow += (hot * shock * 1.5 + mix(hot, cool, smoothstep(0.0, 2.5, up)) * sheath) * stride / uRadius;
+          }
+          glow *= 1.5 * uHeat;
+          gl_FragColor = vec4(glow, 1.0 - exp(-0.5 * glow.r));
+        }`,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide,
+    }))
+    this.glow.renderOrder = 21
+
+    this.vapour = new THREE.ShaderMaterial({
+      uniforms: { uNoise: { value: noise }, uTime: { value: 0 }, uPower: { value: 0 } },
+      vertexShader: /* glsl */ `
+        varying vec3 vN, vV;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vN = normalMatrix * normal;
+          vV = -mv.xyz;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uNoise;
+        uniform float uTime, uPower;
+        varying vec3 vN, vV;
+        varying vec2 vUv;
+        void main() {
+          float n = texture2D(uNoise, vec2(vUv.x, vUv.y * 0.5 - uTime * 2.6)).r;
+          float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.5);
+          float a = edge * smoothstep(0.0, 0.06, vUv.y) * pow(max(1.0 - vUv.y, 0.0), 1.6) * smoothstep(0.25, 0.7, n + 0.25 * (1.0 - vUv.y)) * uPower;
+          gl_FragColor = vec4(vec3(0.95, 0.97, 1.0), a);
+        }`,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    })
+    const cone = new THREE.CylinderGeometry(1, 0.12, 1, 16, 10, true).translate(0, 0.5, 0)
+    this.trails = tips.map((tip) => {
+      const trail = new THREE.Mesh(cone, this.vapour)
+      trail.position.copy(tip)
+      trail.scale.set(r * 0.42, r * 5, r * 0.42)
+      trail.renderOrder = 12
+      return trail
+    })
+    this.group.add(this.glow, ...this.trails)
+  }
+
+  /** heat, thin, burn and vapour 0 to 1. windX, windY: where the air blows, in the booster's own axes. */
+  update(time: number, heat: number, thin: number, burn: number, vapour: number, windX: number, windY: number, camera: THREE.Camera) {
+    this.glow.visible = heat > 0.01
+    const u = this.glow.material.uniforms
+    u.uTime.value = this.vapour.uniforms.uTime.value = time % 100
+    u.uHeat.value = heat
+    u.uThin.value = thin
+    u.uBurn.value = burn
+    u.uLean.value = Math.max(-0.35, Math.min(0.35, windX / Math.max(windY, 0.3)))
+    if (this.glow.visible) this.glow.worldToLocal(u.uEye.value.copy(camera.position))
+    this.vapour.uniforms.uPower.value = vapour
+    for (const trail of this.trails) {
+      trail.visible = vapour > 0.01
+      trail.rotation.z = Math.atan2(-windX, windY)
+    }
+  }
+}
+
 /** The air a returning Starship heats until it glows: a hot layer just off the belly that wraps around the sides and trails downwind. */
 export class Plasma {
   readonly mesh: THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial>
@@ -206,9 +330,9 @@ export class Plasma {
             float root = p.y - uWind.y * down;    // where along the ship this air came past
             float body = smoothstep(-2.5, 1.5, root) * smoothstep(54.0, 49.0, root);
             float wave = 0.02 * sin(down * 0.35 - uTime * 7.0);
-            float streak = texture2D(uNoise, vec2(root * 0.055, down * 0.012 - uTime * 0.9)).r;
-            float strand = texture2D(uNoise, vec2(root * 0.16 + wave, down * 0.009 - uTime * 1.3)).r;
-            float wisp = texture2D(uNoise, vec2(root * 0.017 + 0.3, down * 0.022 - uTime * 0.55)).g;
+            float streak = textureLod(uNoise, vec2(root * 0.055, down * 0.012 - uTime * 0.9), 0.0).r;
+            float strand = textureLod(uNoise, vec2(root * 0.16 + wave, down * 0.009 - uTime * 1.3), 0.0).r;
+            float wisp = textureLod(uNoise, vec2(root * 0.017 + 0.3, down * 0.022 - uTime * 0.55), 0.0).g;
 
             // Shock layer in front of the belly, thickest where the air hits head-on
             float facing = p.x / max(across, 0.01);

@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { Debris, Jets, Plasma, Plume, Smoke } from './effects.ts'
+import { Debris, Jets, Plasma, Plume, Smoke, Wake } from './effects.ts'
 import type { Hangar } from './hangar.ts'
 import { buildRocket, engineLayout, type Rocket } from './rockets.ts'
 import { airDensity, baseX, baseY, returning, speed, type State } from './sim.ts'
@@ -12,6 +12,7 @@ import { buildSite, type Site } from './sites.ts'
 import { noiseTexture, Sky, SUN } from './sky.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
 
+const LOWEST = -1, HIGHEST = 1.45 // how far the chase camera can go below and above the rocket, radians
 export const CAMERAS = ['Chase', 'Ground', 'Onboard'] as const
 export type CameraMode = (typeof CAMERAS)[number] | 'Menu'
 
@@ -21,6 +22,9 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)')
 export class View {
   private renderer: THREE.WebGLRenderer
   private scene = new THREE.Scene()
+  private across = 0 // how far the player has turned the chase camera
+  private up = 0
+  private homing = true
   private camera = new THREE.PerspectiveCamera(40, 1, 1, 120_000)
   private composer: EffectComposer
   private pass = new RenderPass(this.scene, this.camera)
@@ -32,13 +36,17 @@ export class View {
   private fire = new THREE.PointLight(0xffa050, 0, 900, 1) // slower falloff than real light: the flame is long, not a point
   private smoke = new Smoke(this.noise)
   private debris = new Debris()
-  private models = new Map<VehicleId, { rocket: Rocket; site: Site; plume: Plume; upperPlume: Plume; jets: Jets; plasma: Plasma; heat: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> }>()
+  private models = new Map<VehicleId, { rocket: Rocket; site: Site; plume: Plume; upperPlume: Plume; jets: Jets; plasma: Plasma; wake: Wake }>()
   private flash = 0
   private shake = 0
   private time = 0
   private emit = 0
   private close = 0
-  private look = new THREE.Vector3()
+  private burn = 0 // flames, their width and the upper stage's flame, smoothed so nothing pops
+  private spread = 1
+  private upperBurn = 0
+  private frame = 0 // the length the camera frames, and how far below its middle it looks
+  private drop = 0
   private offset = new THREE.Vector3(0, 0, 200)
   private lastMode: CameraMode | null = null
   private seen: { separated: boolean; ended: boolean } = { separated: false, ended: false }
@@ -149,24 +157,11 @@ export class View {
       rocket.upper.add(upperPlume.group)
       const v = VEHICLES[id]
       const ship = id === 'ship'
-      const heat = new THREE.Mesh(
-        new THREE.CylinderGeometry(v.radius * 1.35, v.radius * 1.15, v.length * 0.6, 40, 12, true).translate(0, v.length * 0.3 - 1.5, 0),
-        new THREE.ShaderMaterial({
-          uniforms: { uHeat: { value: 0 }, uTime: { value: 0 }, uNoise: { value: this.noise } },
-          vertexShader: `varying vec3 vN, vV; varying vec2 vUv; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0);
-            vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
-          fragmentShader: `varying vec3 vN, vV; varying vec2 vUv; uniform float uHeat, uTime; uniform sampler2D uNoise; void main() {
-            float n = texture2D(uNoise, vec2(vUv.x * 2.0, vUv.y * 0.7 - uTime * 2.2)).r;
-            float a = pow(max(1.0 - vUv.y, 0.0), 2.2) * (0.35 + n) * (1.0 - 0.5 * abs(dot(normalize(vN), normalize(vV))));
-            gl_FragColor = vec4(vec3(2.6, 0.7, 0.22) * a * uHeat, 1.0); }`,
-          transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-        }))
-      heat.renderOrder = 21
-      rocket.booster.add(heat)
       const jets = new Jets(this.noise, v.radius, falcon ? 11 : 20, ship ? [[40, 1], [4, -1]] : [[v.length - (falcon ? 6.5 : 5), 1]])
       const plasma = new Plasma(this.noise, v.radius)
-      rocket.booster.add(jets.group, plasma.mesh)
-      m = { rocket, site: buildSite(id === 'ship' ? 'starship' : id), plume, upperPlume, jets, plasma, heat }
+      const wake = new Wake(this.noise, v.radius, rocket.finTips)
+      rocket.booster.add(jets.group, plasma.mesh, wake.group)
+      m = { rocket, site: buildSite(id === 'ship' ? 'starship' : id), plume, upperPlume, jets, plasma, wake }
       this.models.set(id, m)
       this.scene.add(rocket.booster, rocket.upper, m.site.group)
     }
@@ -180,7 +175,8 @@ export class View {
       m.rocket.booster.visible = m.rocket.upper.visible = m.site.group.visible = id === s.id
     this.smoke.clear()
     this.debris.clear()
-    this.flash = this.shake = this.close = 0
+    this.flash = this.shake = this.close = this.burn = 0
+    this.upperBurn = s.upper ? 1 : 0
     this.lastMode = null
     this.seen = { separated: s.upper !== null, ended: false }
     this.model(s.id).rocket.pose(s, 0)
@@ -193,7 +189,8 @@ export class View {
     const m = this.model(s.id)
     const v = VEHICLES[s.id]
     const crashed = s.result !== null && !s.result.ok
-    const power = s.result ? 0 : s.power
+    this.burn = !s.result ? s.power : crashed ? 0 : this.burn * Math.exp(-dt * 7) // dies down after touchdown
+    const power = this.burn
     const bx = baseX(s), by = baseY(s)
     const moving = simDt > 0 || s.result !== null
 
@@ -203,27 +200,27 @@ export class View {
 
     // Flames
     const lit = engineLayout(s.id).slice(0, s.engines)
-    const spread = Math.max(...lit.map(([x, z]) => Math.hypot(x, z))) + (s.id === 'falcon' ? 0.42 : 0.6)
+    const wide = Math.max(...lit.map(([x, z]) => Math.hypot(x, z))) + (s.id === 'falcon' ? 0.42 : 0.6)
+    this.spread += (wide - this.spread) * (power < 0.03 ? 1 : 1 - Math.exp(-dt * 5))
+    const spread = this.spread
     m.plume.update(this.time, power, spread, 16 + 25 * spread, s.y)
     const upperPower = s.upper ? 1 : s.phase === 'staging' && s.id === 'starship' ? clamp(s.phaseTime - 0.6, 0, 1) : 0
-    m.upperPlume.update(this.time, upperPower, m.rocket.upperNozzle.r, 34, s.upper?.y ?? s.y)
+    if (moving) this.upperBurn += (upperPower - this.upperBurn) * (1 - Math.exp(-dt * 5))
+    m.upperPlume.update(this.time, this.upperBurn, m.rocket.upperNozzle.r, 34, s.upper?.y ?? s.y)
     m.jets.update(this.time, simDt > 0 ? dt : 0, s.result ? 0 : s.rcs)
     const heat = airDensity(s.y) * speed(s) ** 3
-    m.heat.material.uniforms.uHeat.value = s.upper ? 1.1 * THREE.MathUtils.smoothstep(heat, 1.5e7, 2.8e8) : 0
-    m.heat.material.uniforms.uTime.value = this.time % 100
-    m.heat.visible = m.heat.material.uniforms.uHeat.value > 0.01
 
     // Tower arms close as the booster comes down between them.
     const height = by - v.target.y
-    const wantClose = returning(s) && s.id !== 'falcon' && height < 34 && Math.abs(bx) < 14 ? 1 - clamp((height - 8) / 26, 0, 1) : 0
+    const wantClose = !returning(s) || s.id === 'falcon' ? 0 : s.result?.ok ? 1 : height < 34 && Math.abs(bx) < 14 ? 1 - clamp((height - 8) / 26, 0, 1) : 0
     this.close += (wantClose - this.close) * Math.min(1, dt * 3)
-    m.site.update(s.result?.ok ? 1 : this.close, s.phase === 'pad' ? 0 : Math.min(1, s.t / 2.6), this.time)
+    m.site.update(this.close, s.phase === 'pad' ? 0 : Math.min(1, s.t / 2.6), this.time)
 
     if (moving) this.effects(s, simDt > 0 ? simDt : dt, power, spread, by)
     if (s.upper && !this.seen.separated) {
       this.seen.separated = true
       this.flash = 0.2
-      this.shake = 1
+      this.shake = 0.35
       for (let i = 0; i < 26; i++) this.smoke.add({
         x: s.x + Math.sin(s.tilt) * (v.length - v.ref), y: s.y + Math.cos(s.tilt) * (v.length - v.ref),
         vx: s.vx + (Math.random() - 0.5) * 90, vy: s.vy + (Math.random() - 0.5) * 90, vz: (Math.random() - 0.5) * 90,
@@ -246,22 +243,48 @@ export class View {
     this.sky.update(this.camera, this.time)
     this.camera.updateMatrixWorld()
     const sin = Math.sin(s.tilt), cos = Math.cos(s.tilt), sp = Math.max(speed(s), 1)
+    const windX = (s.vy * sin - s.vx * cos) / sp, windY = (-s.vx * sin - s.vy * cos) / sp // where the air blows, in the rocket's own axes
+    const { smoothstep } = THREE.MathUtils
     m.rocket.booster.updateMatrixWorld()
     m.plasma.update(this.time, s.id === 'ship' ? THREE.MathUtils.smoothstep(heat, 1e6, 4.5e7) : 0, THREE.MathUtils.smoothstep(s.y, 34_000, 58_000),
-      (s.vy * sin - s.vx * cos) / sp, (-s.vx * sin - s.vy * cos) / sp, this.camera)
+      windX, windY, this.camera)
+    const falling = s.upper && windY > 0.5
+    const push = (airDensity(s.y) * speed(s) ** 2) / 2
+    m.wake.update(this.time, falling ? (s.id === 'falcon' ? 0.6 * smoothstep(heat, 6e6, 1.1e8) : smoothstep(heat, 6e6, 2.6e8)) : 0, smoothstep(s.y, 16_000, 40_000), power,
+      falling ? 0.4 * smoothstep(push, 9_000, 60_000) * smoothstep(16_000 - s.y, 0, 4_000) : 0, windX, windY, this.camera)
     this.smoke.update(moving ? (simDt > 0 ? simDt : dt) : 0, this.camera)
     this.debris.update(moving ? dt : 0)
     this.composer.render(dt)
   }
 
+  /** Turns the chase camera around the rocket, in radians. It stays there until reset. */
+  turn(across: number, up: number) {
+    this.homing = false
+    this.across += across
+    const rise = Math.asin(this.offset.y / this.offset.length())
+    this.up = clamp(this.up + up, LOWEST - rise, HIGHEST - rise)
+  }
+
+  /** Brings the chase camera back to its usual place. */
+  resetTurn() {
+    this.homing = true
+    this.across = Math.atan2(Math.sin(this.across), Math.cos(this.across)) // the short way round
+  }
+
+  get turned() { return !this.homing && (this.across !== 0 || this.up !== 0) }
+
   private aim(s: State, rocket: Rocket, dt: number, mode: CameraMode, power: number) {
     const v = VEHICLES[s.id]
-    const length = returning(s) ? v.length : rocket.stackLength
+    const cut = mode !== this.lastMode
+    this.lastMode = mode
+    // Glide to the new framing when the stages part and when the landing starts
+    const glide = cut ? 1 : 1 - Math.exp(-dt * 1.3)
+    this.frame += ((returning(s) ? v.length : rocket.stackLength) - this.frame) * glide
+    this.drop += ((s.phase === 'landing' || (s.phase === 'descent' && s.id !== 'ship') ? 0.22 : 0) - this.drop) * glide // keeps the engines above the flight display
+    const length = this.frame
     const middle = length / 2 - v.ref
     const cx = s.x + Math.sin(s.tilt) * middle
     const cy = s.y + Math.cos(s.tilt) * middle
-    const cut = mode !== this.lastMode
-    this.lastMode = mode
     let near = 2
     let fov = 40
     let end = 120_000 // nothing farther than this is drawn
@@ -299,12 +322,23 @@ export class View {
         const rise = landing ? (height > 500 ? 0.55 : 0.12 + 0.43 * clamp((height - 60) / 440, 0, 1)) : back ? 0.42 : 0.12
         const far = landing && height < 500 ? 2.5 : back ? 2.4 : 1.85 + 0.55 * pad
         want.set(landing ? 0.3 : 0.34, rise, 1).normalize().multiplyScalar(length * far)
-        target.y -= length * (landing ? 0.22 : 0.07 * pad)
+        target.y -= length * (this.drop + 0.07 * pad)
       }
-      if (cut) { this.offset.copy(want); this.look.set(0, 0, 0) }
+      if (cut) this.offset.copy(want)
       if (mode !== 'Ground') {
-        this.offset.lerp(want, cut ? 1 : 1 - Math.exp(-dt * 1.3))
-        this.camera.position.copy(target).add(this.offset)
+        this.offset.lerp(want, glide)
+        this.camera.position.copy(target)
+        if (mode === 'Chase') {
+          if (this.homing) {
+            const left = calm.matches ? 0 : Math.exp(-dt * 6)
+            this.across *= left
+            this.up *= left
+          }
+          const place = new THREE.Spherical().setFromVector3(this.offset)
+          place.theta += this.across
+          place.phi = clamp(place.phi - this.up, Math.PI / 2 - HIGHEST, Math.PI / 2 - LOWEST)
+          this.camera.position.add(want.setFromSpherical(place))
+        } else this.camera.position.add(this.offset)
         this.camera.position.y = Math.max(this.camera.position.y, 3)
       }
       this.camera.up.set(0, 1, 0)

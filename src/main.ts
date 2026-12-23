@@ -81,6 +81,7 @@ function turnPhone() {
   if (upright.matches && document.body.classList.contains('touch')) pause()
 }
 
+const chasing = () => playing && CAMERAS[camera] === 'Chase'
 const nextCamera = () => { camera = (camera + 1) % CAMERAS.length }
 const nextSpeed = () => { speeds.value = speeds.value === '8' ? '1' : String(Number(speeds.value) * 2) }
 
@@ -159,6 +160,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyR' && !e.repeat) return play()
   if (paused.open) return
   if (e.code === 'KeyC' && !e.repeat) nextCamera() // also after the flight ends
+  if (e.code === 'KeyV' && !e.repeat) view.resetTurn()
   if (state.result) return
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
   if (e.repeat) return
@@ -189,6 +191,22 @@ $('flight').addEventListener('click', (e) => {
 $('auto').addEventListener('click', () => setAuto(false))
 $('tap-speed').addEventListener('click', nextSpeed)
 $('tap-camera').addEventListener('click', nextCamera)
+$('tap-view').addEventListener('click', () => view.resetTurn())
+// Drag the picture to turn the chase camera around the rocket
+const canvas = $('view')
+let drag: { id: number; x: number; y: number } | null = null
+canvas.addEventListener('pointerdown', (e) => {
+  if (!chasing() || drag || e.button) return
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+  canvas.setPointerCapture(e.pointerId)
+})
+canvas.addEventListener('pointermove', (e) => {
+  if (drag?.id !== e.pointerId || !chasing()) return
+  const full = (Math.PI * 2) / innerHeight
+  view.turn((drag.x - e.clientX) * full, (e.clientY - drag.y) * full)
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+})
+canvas.addEventListener('lostpointercapture', () => { drag = null })
 $('tap-pause').addEventListener('click', pause)
 $('pads').addEventListener('contextmenu', (e) => e.preventDefault()) // a long press is just holding the button
 $('pads').addEventListener('pointerdown', (e) => {
@@ -256,6 +274,8 @@ function frame(now: number) {
     wasUrgent = urgent
   }
   sound.update(state.power, Math.sqrt(state.engines), airDensity(state.y) / 1.225, dynamicPressure(state), !playing || paused.open || state.result !== null)
+  document.body.classList.toggle('chasing', chasing())
+  $('tap-view').hidden = !chasing() || !view.turned
   if (looking) view.renderHangar(hangar, dt)
   else view.render(state, dt, passed, playing ? CAMERAS[camera] : 'Menu')
 }

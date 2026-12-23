@@ -13,7 +13,7 @@
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 body { overflow: hidden; background: #0b1016; }
-canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 output, #clock { font-variant-numeric: tabular-nums; }
 small { color: var(--dim); font-size: 13px; }
 kbd { display: inline-block; min-width: 1.7em; padding: 0 .4em; border: 1px solid var(--line); border-radius: 4px; background: rgba(255, 255, 255, .08); font: inherit; font-size: 13px; text-align: center; }
@@ -51,8 +51,8 @@ fieldset input:focus-visible + span { outline: 2px solid var(--ink); outline-off
 .fine { color: var(--dim); font-size: 13px; }
 
 /* Rocket viewer */
-.looking canvas#view { cursor: grab; }
-.looking canvas#view:active { cursor: grabbing; }
+.looking canvas#view, .chasing canvas#view { cursor: grab; }
+.looking canvas#view:active, .chasing canvas#view:active { cursor: grabbing; }
 #about { display: grid; grid-template-columns: auto 1fr; gap: 5px 18px; min-height: 8em; align-content: start; }
 #about dt { color: var(--dim); }
 #about dd { margin: 0; }
@@ -66,6 +66,7 @@ fieldset input:focus-visible + span { outline: 2px solid var(--ink); outline-off
 #warp { margin-left: 14px; color: var(--hot); }
 .keys { color: #fff; }
 #hud .keys button { padding: 0; border: 0; background: none; }
+#hud #tap-view { pointer-events: auto; }
 .keys kbd { margin-left: 12px; }
 #pads, .sideways { display: none; }
 #cue { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); padding: 7px 20px; border-radius: 6px; background: var(--glass); font-size: 21px; white-space: nowrap; }

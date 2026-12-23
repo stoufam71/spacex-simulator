@@ -254,6 +254,7 @@ export interface Rocket {
   upper: THREE.Group
   stackLength: number
   upperNozzle: { y: number; r: number }
+  finTips: THREE.Vector3[]
   pose(s: State, dt: number): void
 }
 
@@ -319,6 +320,7 @@ export function buildRocket(id: VehicleId): Rocket {
   const fins: THREE.Object3D[] = []
   const legs: { hinge: THREE.Object3D; strut: THREE.Object3D }[] = []
   let flaps: Flap[] = []
+  let spread = 0 // how far the ship's flaps are out, 0 to 1
   let deploy = 0
   let lean = 1 // share of the tilt left after touchdown, as the rocket settles onto its legs
 
@@ -437,6 +439,7 @@ export function buildRocket(id: VehicleId): Rocket {
     id, booster, upper,
     stackLength: small ? L + 26 : L + 52,
     upperNozzle: { y: small ? L - 3 : L - 0.6, r: small ? 1.3 : 3.2 },
+    finTips: finAngles.map((a) => new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(r + (small ? 2.1 : 7.4)).setY(finY)),
     pose(s, dt) {
       const landed = small && s.phase === 'landing' && s.result?.ok
       lean = landed ? lean * Math.exp(-dt * 3) : 1
@@ -453,9 +456,10 @@ export function buildRocket(id: VehicleId): Rocket {
       glows.instanceMatrix.needsUpdate = true
 
       // Folded back on the way up and for the catch, spread and working during the fall.
-      const falling = s.id === 'ship' && s.phase === 'descent'
+      const falling = s.id === 'ship' && !s.on && !s.result
+      spread = dt === 0 ? +falling : spread + (+falling - spread) * (1 - Math.exp(-dt * 3))
       for (const { mesh, side, end } of flaps)
-        mesh.rotation.y = -side * (Math.PI / 2 - 0.25 + (falling ? 0.05 + Math.max(-0.4, Math.min(0.4, end * s.spin * 2.5)) : s.id === 'ship' ? 0.9 : 0))
+        mesh.rotation.y = -side * (Math.PI / 2 - 0.25 + (s.id === 'ship' ? THREE.MathUtils.lerp(0.9, 0.05 + Math.max(-0.4, Math.min(0.4, end * s.spin * 2.5)), spread) : 0))
 
       const out = s.upper ? 1 : small ? 0 : 1
       for (const hinge of fins) hinge.rotation.z += (-out * (Math.PI / 2) - hinge.rotation.z) * Math.min(1, dt * 1.5)

@@ -44,6 +44,7 @@ Every push to `main` runs the tests and publishes the game to GitHub Pages (`.gi
 | `Space` | Launch, separate the stages, engines on / off |
 | `F` | Game speed: 1x, 2x, 4x, 8x |
 | `C` | Camera: Chase, Ground, Onboard. Also works after the flight ends |
+| Drag, `V` | Turn the Chase camera around the rocket, put it back |
 | `P` | Pause |
 | `R` | Retry |
 | `M` | Mute |
@@ -52,7 +53,7 @@ The message at the top of the screen tells you what to do next.
 
 ### Tablets and phones
 
-Flight buttons appear on touch screens: tilt under the left thumb, throttle and **Engine** under the right, with speed, camera and pause at the top. Hold a phone sideways. Tablets work either way round.
+Flight buttons appear on touch screens: tilt under the left thumb, throttle and **Engine** under the right, with speed, camera and pause at the top. Drag the picture to turn the Chase camera, and tap **Reset view** to put it back. Hold a phone sideways. Tablets work either way round.
 
 ## Rocket viewer
 
