@@ -43,7 +43,7 @@ Every push to `main` runs the tests and publishes the game to GitHub Pages (`.gi
 | `A` / `D` or `←` / `→` | Tilt left / right |
 | `Space` | Engines on / off at any time, as often as you like. Near the end of the climb it separates the stages |
 | `F` | Game speed: 1x, 2x, 4x, 8x |
-| `C` | Camera: Chase, Steady chase, Ground, Steady ground, Onboard. The steady ones never shake. Also works after the flight ends |
+| `C` | Camera: Chase, Steady chase, Ground, Steady ground, Onboard. The steady ones never shake. Onboard looks up at the upper stage while the stages part. Also works after the flight ends |
 | Drag, `V` | Turn the Chase camera around the rocket, put it back |
 | `P` | Pause |
 | `R` | Retry |

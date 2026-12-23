@@ -48,7 +48,7 @@ export interface State {
   engines: number
   auto: boolean // the autopilot flies the landing: on the tower it comes down in one burn, without the assisted hover
   hovering: boolean // assisted hover hold is active
-  upper: { x: number; y: number; vx: number; vy: number; tilt: number } | null
+  upper: { x: number; y: number; vx: number; vy: number; tilt: number; age: number } | null // age: seconds since the stages parted
   impact: number // predicted landing x with engines off
   impactAge: number
   pathError: number // summed ascent tilt error, rad·s
@@ -102,7 +102,7 @@ export const ascentTilt = (v: Vehicle, y: number) =>
   y < v.turn.start ? 0 : v.turn.max * (1 - Math.exp(-(y - v.turn.start) / v.turn.scale))
 
 /** On the way home: the booster after staging, or the ship. */
-export const returning = (s: State) => s.upper !== null || s.id === 'ship'
+export const returning = (s: State) => (s.upper !== null && s.phase !== 'staging') || s.id === 'ship'
 /** The tilt that puts the ship's belly square to the airflow. */
 export const bellyFirst = (s: State) => Math.atan2(-s.vy, s.vx)
 
@@ -188,9 +188,10 @@ export const pairReady = (s: State) => s.door === 1 && s.pairs > 0 && s.sinceRel
 
 /** After separation in the satellite mission: the ship flies on with full tanks and the booster is on its own. */
 function climbOn(s: State) {
+  const u = s.upper!
   const along = VEHICLES.starship.length - VEHICLES.starship.ref + VEHICLES.ship.ref
   Object.assign(s, {
-    id: 'ship', x: s.x + Math.sin(s.tilt) * along, y: s.y + Math.cos(s.tilt) * along, hold: s.tilt,
+    id: 'ship', x: u.x + Math.sin(u.tilt) * along, y: u.y + Math.cos(u.tilt) * along, vx: u.vx, vy: u.vy, tilt: u.tilt, hold: u.tilt, upper: null,
     prop: CLIMB_PROP, on: true, throttle: 1, power: 1, pairs: PAIRS, sinceRelease: RELEASE_TIME,
   })
   enter(s, 'climb')
@@ -233,7 +234,7 @@ export function predictImpact(s: State): number {
 /** How much faster than real time the game should run: long quiet stretches are sped up. */
 export function timeWarp(s: State): number {
   if (s.phase === 'ascent') return s.y > 1500 ? 2 : 1
-  if (s.phase === 'climb') return 2
+  if (s.phase === 'climb') return s.phaseTime > 8 ? 2 : 1 // the booster falls away in real time
   if (s.phase !== 'descent' || s.on) return 1
   if (s.id === 'ship') return s.y > 4000 ? 2 : 1
   const wake = VEHICLES[s.id].entryBurn ? 66_000 : 30_000
@@ -269,6 +270,18 @@ const tonnes = (kg: number) => `${(kg / 1000).toFixed(kg < 100_000 ? 1 : 0)} t`
 /** Near the end of the ascent fuel the engine key separates the stages instead of switching the engines. */
 export const canSeparate = (s: State) => s.phase === 'ascent' && s.prop < VEHICLES[s.id].reserve * 1.25
 
+// Staging, in seconds. Falcon shuts down, coasts, is pushed apart and lights the upper stage at a distance.
+// Starship stages hot: the booster's centre engines stay lit and the ship lights up while still attached.
+const PART = 2
+const CLEAR = 2.4 // after parting: the stages are far enough apart for the booster to turn
+const FALCON_IGNITION = 4 // after parting
+const SHIP_IGNITION = 0.7 // after the booster's outer engines stop
+
+/** How hard the upper stage burns, 0..1. */
+export const upperPower = (s: State) =>
+  s.id === 'falcon' ? (s.upper ? clamp((s.upper.age - FALCON_IGNITION) / 1.5, 0, 1) : 0)
+    : s.upper ? 1 : s.phase === 'staging' ? clamp(s.phaseTime - SHIP_IGNITION, 0, 1) : 0
+
 export function step(s: State, input: Input, dt = DT) {
   if (s.result) return
   const v = VEHICLES[s.id]
@@ -279,12 +292,15 @@ export function step(s: State, input: Input, dt = DT) {
   if (input.engine) {
     if (inOrbit(s)) orbitKey(s)
     else if (canSeparate(s)) {
-      s.on = false
+      if (s.id === 'falcon') s.on = false
+      s.throttle = v.minThrottle
+      s.hold = s.tilt + s.spin * 0.25
       enter(s, 'staging')
     } else if (s.phase !== 'staging' && (s.on || s.prop > 0)) s.on = !s.on
   }
   if (inOrbit(s)) s.engines = v.engines.final
   else if (s.phase === 'climb' || s.phase === 'ascent' || s.phase === 'pad') s.engines = v.engines.ascent
+  else if (s.phase === 'staging' && s.id === 'starship') s.engines = v.engines.final
   else if (s.phase === 'boostback') s.engines = v.engines.boostback
   else if (s.phase === 'descent') s.engines = v.engines.entry
   else if (s.phase === 'landing' && s.engines !== v.engines.final)
@@ -293,7 +309,7 @@ export function step(s: State, input: Input, dt = DT) {
   const m = mass(s)
   const g = gravity(s.y)
   const maxThrust = fullThrust(v, s.engines, s.y)
-  s.throttle = clamp(s.throttle + input.throttle * 0.55 * dt, v.minThrottle, s.phase === 'climb' ? Math.min(1, (CLIMB_G * m) / maxThrust) : 1)
+  s.throttle = clamp(s.throttle + (s.phase === 'staging' ? 0 : input.throttle) * 0.55 * dt, v.minThrottle, s.phase === 'climb' ? Math.min(1, (CLIMB_G * m) / maxThrust) : 1)
 
   const height = baseY(s) - v.target.y
   const assisted = s.assisted && !autoland(s)
@@ -348,7 +364,7 @@ export function step(s: State, input: Input, dt = DT) {
   const wind = s.id === 'ship' ? 0 : s.upper ? 0.12 * sinAlpha : 0.04 * sinAlpha // the booster weathervanes, the full stack diverges
   let turn = authority(s)
   const space = inOrbit(s) || s.phase === 'climb'
-  if (assisted) {
+  if (assisted || s.phase === 'staging') { // nobody steers while the stages part
     const rate = space ? 0.25 : s.phase === 'boostback' || (s.phase === 'descent' && q < 2000) ? 0.36
       : s.id === 'ship' && s.phase === 'landing' && Math.abs(s.tilt) > 0.35 ? 0.55 : 0.16 // the flip
     let want: number
@@ -362,7 +378,7 @@ export function step(s: State, input: Input, dt = DT) {
       const most = (s.id === 'falcon' ? clamp(height * 0.1, 1.5, 10) : Math.abs(s.vx) > 5 || Math.abs(s.x - v.target.x) > 40 ? 10 : 5) * deg // nearly upright at the end: leaning swings the base about
       s.hold = clamp((0.4 * (input.steer * glideSpeed(s) - s.vx) * m) / Math.max(thrust, m), -most, most)
       want = clamp(1.6 * (s.hold - s.tilt), -0.2, 0.2)
-    } else if (input.steer && !(s.phase === 'landing' && s.on && s.tilt * input.steer > lean)
+    } else if (input.steer && s.phase !== 'staging' && !(s.phase === 'landing' && s.on && s.tilt * input.steer > lean)
       && !(falling && (s.tilt - bellyFirst(s)) * input.steer > 20 * deg)) {
       want = input.steer * rate
       s.hold = s.tilt + (space ? (s.spin * Math.abs(s.spin)) / (1.6 * turn) : s.spin * 0.25)
@@ -422,7 +438,8 @@ export function step(s: State, input: Input, dt = DT) {
 
 function moveUpper(s: State, dt: number) {
   const u = s.upper!
-  const push = 11
+  u.age += dt
+  const push = s.id === 'falcon' && u.age < 0.5 ? 6 : 8 * upperPower(s) // Falcon's pushers, then the engine
   u.vx += Math.sin(u.tilt) * push * dt
   u.vy += (Math.cos(u.tilt) * push - gravity(u.y)) * dt
   u.x += u.vx * dt
@@ -457,15 +474,14 @@ function progress(s: State, v: Vehicle, dt: number) {
     s.pathError += Math.abs(s.tilt - ascentTilt(v, base)) * dt
     if (s.prop < v.reserve * 0.6)
       fail(s, 'No fuel to return', 'The booster kept burning past the separation cue.')
-  } else if (s.phase === 'staging' && s.phaseTime > 1.4) {
+  } else if (s.phase === 'staging' && !s.upper && s.phaseTime > PART) {
     if (speed(s) < 1000 || base < 40_000)
       return fail(s, 'Too slow for orbit', 'The upper stage needs more speed and height. Follow the tilt marker.')
+    s.upper = { x: s.x, y: s.y, vx: s.vx, vy: s.vy, tilt: s.tilt, age: 0 }
+  } else if (s.phase === 'staging' && s.upper) {
+    if (s.upper.age > 1) s.on = false
+    if (s.upper.age < (s.part === 'ascent' ? FALCON_IGNITION + 3 : CLEAR)) return // that mission ends here, so it shows the ignition too
     if (s.part === 'launch') return climbOn(s)
-    const ax = Math.sin(s.tilt)
-    const ay = Math.cos(s.tilt)
-    s.upper = { x: s.x, y: s.y, vx: s.vx + ax * 3, vy: s.vy + ay * 3, tilt: s.tilt }
-    s.vx -= ax * 3
-    s.vy -= ay * 3
     s.impact = predictImpact(s)
     enter(s, 'boostback')
     if (s.part === 'ascent') {

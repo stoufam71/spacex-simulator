@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { fly, guide, pilot, startOf } from '../src/guidance.ts'
-import { canSeparate, DEORBIT_TOLERANCE, DT, dynamicPressure, PAIRS, step, type Input, type Part, type State } from '../src/sim.ts'
+import { canSeparate, DEORBIT_TOLERANCE, DT, dynamicPressure, PAIRS, step, upperPower, type Input, type Part, type State } from '../src/sim.ts'
 import { deg, VEHICLES, type VehicleId } from '../src/vehicles.ts'
 
 const vehicles: VehicleId[] = ['falcon', 'starship']
@@ -319,3 +319,21 @@ test('launch and deploy: without steering, or with the engines off, the ship mis
     assert.equal(s.result?.title, engine ? 'Fell back' : 'Wrong orbit')
   }
 })
+
+for (const id of vehicles) for (const assisted of [true, false])
+  test(`${id} ${assisted ? 'assisted' : 'manual'}: the stages part gently, and the booster turns only once clear`, () => {
+    const s = fly(startOf(id, 'full', assisted), (s) => s.phase === 'staging')
+    const gap = () => s.upper ? (s.upper.x - s.x) * Math.sin(s.tilt) + (s.upper.y - s.y) * Math.cos(s.tilt) : 0 // along the hull: below 0 the booster is inside the upper stage
+    let last = 0, lit = -1
+    while (s.phase === 'staging') {
+      step(s, { steer: -1, throttle: 1, engine: false }) // steering and throttle wait until the stages are apart
+      assert.ok(gap() >= last && gap() - last < 20 * DT, 'no jump')
+      last = gap()
+      if (lit < 0 && upperPower(s) > 0) lit = gap()
+      if (s.upper) assert.ok(Math.abs(s.tilt - s.upper.tilt) < 0.03, `${s.tilt - s.upper.tilt}`)
+    }
+    assert.ok(last > 5, `${last} m apart when the booster turns`)
+    while (lit < 0) { step(s, idle); if (upperPower(s) > 0) lit = gap() }
+    if (id === 'falcon') assert.ok(lit > 8, `the upper stage lights ${lit} m away`)
+    else assert.equal(lit, 0, 'hot staging: the ship lights while attached')
+  })

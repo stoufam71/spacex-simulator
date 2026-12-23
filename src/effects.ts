@@ -9,21 +9,23 @@ export class Plume {
   readonly group = new THREE.Group()
   private layers: THREE.ShaderMaterial[] = []
 
-  constructor(noise: THREE.Texture, inner: THREE.Color, outer: THREE.Color) {
-    const geometry = new THREE.CylinderGeometry(1, 1, 1, 40, 48, true).translate(0, -0.5, 0)
+  /** behind: how much the engine glows for a camera that looks into it, 0..1. */
+  constructor(noise: THREE.Texture, inner: THREE.Color, outer: THREE.Color, behind = 0) {
+    const geometry = new THREE.CylinderGeometry(1, 1, 1, 40, 48, !behind).translate(0, -0.5, 0) // seen from behind, a lid fills the nozzle
     // Wide soft flame, bright body, hot core with shock diamonds
     for (const [width, length, gain, sharp, core] of [[1.45, 1, 0.3, 1.6, 0], [1, 0.8, 0.7, 1.8, 0], [0.55, 0.5, 1.5, 1.4, 1]]) {
       const material = new THREE.ShaderMaterial({
         uniforms: {
           uTime: { value: 0 }, uPower: { value: 0 }, uAir: { value: 1 }, uRadius: { value: 1 }, uLength: { value: 1 },
           uShape: { value: new THREE.Vector4(width, length, gain, sharp) }, uCore: { value: core },
-          uInner: { value: inner }, uOuter: { value: outer }, uNoise: { value: noise },
+          uInner: { value: inner }, uOuter: { value: outer }, uNoise: { value: noise }, uBehind: { value: behind },
         },
         vertexShader: /* glsl */ `
           uniform float uTime, uAir, uRadius, uLength, uPower;
+          uniform float uBehind;
           uniform vec4 uShape;
           varying vec3 vNormalV, vView;
-          varying float vT, vA;
+          varying float vT, vA, vBehind;
           void main() {
             float t = -position.y;
             float thin = 1.0 - uAir;
@@ -34,8 +36,9 @@ export class Plume {
             r *= 1.0 + 0.05 * sin(uTime * 47.0 + t * 30.0) * t;
             vec3 p = vec3(position.x * r, -t * uLength * uShape.y * (0.55 + 0.45 * uPower), position.z * r);
             vec4 mv = modelViewMatrix * vec4(p, 1.0);
-            vNormalV = normalize(normalMatrix * vec3(position.x, 0.0, position.z));
+            vNormalV = normalize(normalMatrix * vec3(position.x + 1e-5, 0.0, position.z)); // never zero, not even mid-lid
             vView = normalize(-mv.xyz);
+            vBehind = uBehind * smoothstep(0.6, 0.95, dot(vView, normalize(normalMatrix * vec3(0.0, -1.0, 0.0))));
             vT = t;
             vA = atan(position.z, position.x);
             gl_Position = projectionMatrix * mv;
@@ -46,10 +49,10 @@ export class Plume {
           uniform vec3 uInner, uOuter;
           uniform sampler2D uNoise;
           varying vec3 vNormalV, vView;
-          varying float vT, vA;
+          varying float vT, vA, vBehind;
           void main() {
             float facing = abs(dot(normalize(vNormalV), normalize(vView)));
-            float edge = pow(max(facing, 1e-4), uShape.w + 1.2 * vT);
+            float edge = mix(pow(max(facing, 1e-4), uShape.w + 1.2 * vT), 1.0, vBehind * exp(-vT * 14.0)); // the shell is edge-on from behind and would vanish
             float n = texture2D(uNoise, vec2(vA * 0.32, vT * 0.8 + uTime * -2.6)).r;
             float n2 = texture2D(uNoise, vec2(vA * 0.16 + 0.4, vT * 0.35 - uTime * 1.7)).g;
             float body = edge * smoothstep(1.0, 0.25, vT + (n - 0.5) * 0.55) * (0.55 + 0.9 * n2);
@@ -57,6 +60,7 @@ export class Plume {
             vec3 color = mix(uInner, uOuter, smoothstep(0.0, 0.55, vT + (1.0 - facing) * 0.35));
             float thin = 1.0 - uAir;
             float fade = mix(1.0, 0.045 * (1.0 - vT), thin); // spread thin up high, so the rocket shows through
+            fade += vBehind * exp(-vT * 45.0); // the hot gas in the nozzle
             gl_FragColor = vec4(color * body * diamonds * uShape.z * fade * uPower, 1.0);
           }`,
         blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -437,7 +441,8 @@ export class Smoke {
     this.material.uniforms.uSunV.value.copy(SUN).transformDirection(camera.matrixWorldInverse)
     const slow = Math.exp(-dt * 0.9)
     this.puffs.forEach((p, i) => {
-      p.vx *= slow; p.vy *= slow; p.vz *= slow
+      if (p.y < 30_000) { p.vx *= slow; p.vy *= slow; p.vz *= slow }
+      else p.vy -= 9.81 * dt // no air up there: they fall along with the rocket
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt
       p.size += p.grow * dt
       p.y = Math.max(p.y, p.size * 0.35)
