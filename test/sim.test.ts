@@ -160,3 +160,22 @@ for (const [id, part] of [['starship', 'final'], ['ship', 'return']] as const)
     assert.ok(s.result?.ok, s.result?.reason)
     assert.ok(presses < 10, `${presses} throttle changes`)
   })
+
+describe('the autopilot lands on the tower in one burn, without hovering', () => {
+  for (const [id, part] of [['starship', 'full'], ['starship', 'final'], ['ship', 'return']] as [VehicleId, Part][])
+    for (const assisted of [true, false])
+      test(`${id} ${part} ${assisted ? 'assisted' : 'manual'}`, () => {
+        const s = startOf(id, part, assisted)
+        s.auto = true
+        let slow = 0
+        let input = idle
+        for (let i = 0; !s.result && i < 200_000; i++) {
+          if (i % 4 === 0) input = pilot(s)
+          step(s, input)
+          input = { ...input, engine: false }
+          if (s.phase === 'landing' && s.on && s.vy > -3 && s.y - VEHICLES[id].ref > VEHICLES[id].target.y + 3) slow += DT
+        }
+        assert.equal(s.result?.ok, true, s.result?.reason)
+        assert.ok(slow < 1, `hung in the air for ${slow.toFixed(1)} s`)
+      })
+})

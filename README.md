@@ -88,7 +88,7 @@ The number of burning engines changes by itself. Near the end of a landing it dr
 <details>
 <summary>Easter egg (spoiler)</summary>
 
-Type `auto` at any time to let the autopilot fly. Type it again to take back control.
+Type `auto` at any time to let the autopilot fly. Type it again to take back control. It lands on the tower in one steady burn, without hovering. If you had already started the landing burn, it finishes your landing the slower way.
 
 </details>
 

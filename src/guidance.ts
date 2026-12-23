@@ -2,7 +2,7 @@
 // and the start point of each single part is a flight flown by it.
 import { deg, VEHICLES, type VehicleId } from './vehicles.ts'
 import {
-  airDensity, ascentTilt, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, DT, dynamicPressure, fullThrust, gravity, mass,
+  airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, DT, dynamicPressure, fullThrust, gravity, mass,
   onEntry, onPad, speed, step, type Input, type Part, type State,
 } from './sim.ts'
 
@@ -18,6 +18,9 @@ export interface Guide {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 const FLIP_HEIGHT = 850 // metres above the arms where the ship lights its engines and swings upright
+const AUTO_FLIP_HEIGHT = 610 // the autopilot does it later: it needs no time to hover
+const NARROW = 1.2 // how early the autopilot lines up with the arms
+const TOUCH = 1.8 // m/s the autopilot has left when it reaches the arms
 
 export function guide(s: State): Guide {
   const v = VEHICLES[s.id]
@@ -100,9 +103,13 @@ export function guide(s: State): Guide {
   const height = Math.max(0.1, base - v.target.y)
   const sink = -s.vy
   const main = fullThrust(v, v.engines.landing, s.y) / m
+  const last = fullThrust(v, v.engines.final, s.y) / m
+  const slowing = 0.85 * last - grav // the autopilot's steady braking on its last engines, with some thrust to spare
+  const handover = (45 ** 2 - TOUCH ** 2) / (2 * slowing) // the height where it goes down to them
   if (!s.on) {
-    const last = fullThrust(v, v.engines.final, s.y) / m
-    const stop = belly ? FLIP_HEIGHT : tower
+    const stop = belly ? (s.auto ? AUTO_FLIP_HEIGHT : FLIP_HEIGHT)
+      : tower && s.auto ? burnHeight(s, sink, 45, main * 0.58) + handover
+      : tower
       ? burnHeight(s, sink, 45, main * 0.6) + burnHeight(s, Math.min(sink, 45), 0, last * 0.75) + 60
       : burnHeight(s, sink, 0, main * 0.8)
     if (sink > 0 && height < stop + sink * 0.4) press(true, belly ? 'Press Space to flip upright' : 'Press Space for the landing burn')
@@ -118,6 +125,25 @@ export function guide(s: State): Guide {
     g.tilt = safe(lean((-6 * dx) / left ** 2 - (4 * s.vx) / left, clamp(height * 0.06, 1.2, 12) * deg))
     g.cue = sink < 0 ? 'Climbing! Press Space to cut' : 'Reach zero speed at the pad'
     if (s.vy > 0.5) press(false, 'Climbing! Press Space to cut')
+    return g
+  }
+  if (autoland(s)) {
+    // One steady braking curve down to the arms, drifting in from the east so the tower is never in the way
+    const braking = s.engines === v.engines.landing
+    const flipping = braking && s.id === 'ship'
+    const [end, far] = braking ? [43, Math.max(10, height - handover)] : [TOUCH, height]
+    const push = (q * (v.lift - v.dragDown) * retro) / m // the air already slows the drift
+    // Sideways it follows a curve that narrows onto the arms with height, x ~ height^NARROW
+    const off = s.x - v.target.x - (s.id === 'ship' ? 0 : clamp((height - 60) * 0.12, 0, 12)), high = Math.max(height, 12) // stays a little east until past the tower top
+    const drift = (-NARROW * off * sink) / high
+    const ax = flipping ? (-6 * off) / 8 ** 2 - (4 * s.vx) / 8 // stops the push of the flip
+      : (drift - s.vx) / 1.2 + (NARROW * (NARROW - 0.5) * off * sink ** 2) / high ** 2
+    const air = (0.5 * airDensity(s.y) * sink * Math.abs(sink) * v.dragDown) / m / (braking ? 2 : 1) // fades as it slows
+    const brake = braking ? (sink ** 2 - end ** 2) / (2 * far)
+      : slowing + 2 * (sink - Math.sqrt(TOUCH ** 2 + 2 * slowing * height))
+    g.throttle = flipping ? v.minThrottle : clamp((brake + grav - air) / (max * Math.max(0.5, Math.cos(s.tilt))), v.minThrottle, 1)
+    g.tilt = safe(lean(ax - push, (braking ? (s.id === 'ship' ? 24 : 16) : clamp(height * 0.2, 1, 12)) * deg))
+    g.cue = Math.abs(s.tilt) > 0.6 ? 'Flipping upright' : braking ? 'Slowing down for the tower' : 'Straight down into the arms'
     return g
   }
   if (s.engines === v.engines.landing) {
@@ -151,9 +177,18 @@ function burnHeight(s: State, from: number, to: number, accel: number): number {
 export function pilot(s: State): Input {
   const g = guide(s)
   const error = Math.atan2(Math.sin(g.tilt - s.tilt), Math.cos(g.tilt - s.tilt))
+  if (autoland(s)) { // smooth part presses, not full ones
+    const rate = Math.abs(error) > 0.35 ? 0.55 : 0.25
+    return {
+      steer: clamp(((clamp(1.6 * error, -rate, rate) - s.spin) * 5) / authority(s), -1, 1),
+      throttle: clamp((g.throttle - s.throttle) / 0.02, -1, 1),
+      engine: g.engine !== s.on,
+    }
+  }
   const brake = s.assisted ? s.spin * 0.25 : (s.spin * Math.abs(s.spin)) / (2 * Math.min(0.2, authority(s))) + s.spin * 0.12
   const off = error - brake
-  const throttle = s.hovering
+  const throttle = s.auto && s.id === 'ship' && !s.on ? -1 // so the flip starts gently
+    : s.hovering
     ? (g.lined ? -1 : 0) // the hover hold does the rest
     : Math.abs(g.throttle - s.throttle) > 0.025 ? Math.sign(g.throttle - s.throttle) : 0
   let steer = Math.abs(off) > 0.5 * deg ? Math.sign(off) : 0

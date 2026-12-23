@@ -45,6 +45,7 @@ export interface State {
   throttle: number
   power: number // actual engine output, lags the throttle
   engines: number
+  auto: boolean // the autopilot flies the landing: on the tower it comes down in one burn, without the assisted hover
   hovering: boolean // assisted hover hold is active
   upper: { x: number; y: number; vx: number; vy: number; tilt: number } | null
   impact: number // predicted landing x with engines off
@@ -94,7 +95,7 @@ export function onPad(id: VehicleId, part: Part, assisted: boolean): State {
   return {
     id, part, assisted, phase: 'pad', phaseTime: 0, t: 0,
     x: 0, y: v.launchBase + v.ref, vx: 0, vy: 0, tilt: 0, spin: 0, rcs: 0, hold: 0,
-    prop: v.prop, on: false, throttle: 1, power: 0, engines: v.engines.ascent, hovering: false,
+    prop: v.prop, on: false, throttle: 1, power: 0, engines: v.engines.ascent, auto: false, hovering: false,
     upper: null, impact: 0, impactAge: 0, pathError: 0, stress: 0, result: null,
   }
 }
@@ -105,9 +106,12 @@ export const missLimit = (s: State) => s.assisted && s.id !== 'falcon' ? 8 : VEH
 /** West of the arms, so the way there leads over the tower. */
 const behindTower = (s: State) => s.id !== 'falcon' && s.x < VEHICLES[s.id].target.x - 10
 
+/** The autopilot is braking for the arms. It steers directly, without the help a player gets. */
+export const autoland = (s: State) => s.auto && s.on && s.phase === 'landing' && s.id !== 'falcon'
+
 /** Slow enough in an assisted landing that A/D sets the sideways speed, and letting go stops the drift. */
 export const gliding = (s: State) =>
-  s.assisted && s.on && s.phase === 'landing' && (s.hovering || (s.id === 'falcon' && s.vy > -45))
+  s.assisted && s.on && s.phase === 'landing' && !autoland(s) && (s.hovering || (s.id === 'falcon' && s.vy > -45))
 
 /** Sideways speed while A or D is held, m/s: brisk far from the target, gentle beside it. */
 export const glideSpeed = (s: State) => clamp(0.12 * Math.abs(s.x - VEHICLES[s.id].target.x), 3, 12)
@@ -223,15 +227,16 @@ export function step(s: State, input: Input, dt = DT) {
   s.throttle = clamp(s.throttle + input.throttle * 0.55 * dt, v.minThrottle, 1)
 
   const height = baseY(s) - v.target.y
+  const assisted = s.assisted && !autoland(s)
   s.hovering =
-    s.assisted && s.on && s.phase === 'landing' && s.id !== 'falcon' &&
+    assisted && s.on && s.phase === 'landing' && s.id !== 'falcon' &&
     s.engines === v.engines.final
   if (s.hovering) {
     const behind = behindTower(s) // stay above the tower until past it
     const settle = -clamp((height - (behind ? 170 - v.target.y : 35)) * 0.22, 0, 30) // comes down by itself, then waits above the arms
     const want = input.throttle > 0 ? 5 : input.throttle < 0 && !behind ? Math.min(settle, -clamp(height / 5, 3, 12)) : settle
     s.throttle = clamp((m * (g + 1.5 * (want - s.vy))) / (maxThrust * Math.cos(s.tilt)), v.minThrottle, 1)
-  } else if (s.assisted && s.on && s.phase === 'landing')
+  } else if (assisted && s.on && s.phase === 'landing')
     s.throttle = clamp(brakeThrottle(s) + input.throttle * 0.25, v.minThrottle, 1)
 
   s.power += ((s.on ? s.throttle : 0) - s.power) * (1 - Math.exp(-dt / 0.22))
@@ -269,7 +274,7 @@ export function step(s: State, input: Input, dt = DT) {
   const sinAlpha = sp > 1 ? (s.vy * ax - s.vx * ay) / sp : 0 // > 0: nose is east of the velocity
   const wind = s.id === 'ship' ? 0 : s.upper ? 0.12 * sinAlpha : 0.04 * sinAlpha // the booster weathervanes, the full stack diverges
   let turn = authority(s)
-  if (s.assisted) {
+  if (assisted) {
     const rate = s.phase === 'boostback' || (s.phase === 'descent' && q < 2000) ? 0.36
       : s.id === 'ship' && s.phase === 'landing' && Math.abs(s.tilt) > 0.35 ? 0.55 : 0.16 // the flip
     let want: number
@@ -300,7 +305,7 @@ export function step(s: State, input: Input, dt = DT) {
     }
     turn = clamp((want - s.spin) * 5 - wind * air, -turn, turn)
   } else {
-    turn = input.steer * Math.min(turn, 0.2)
+    turn = input.steer * (autoland(s) ? turn : Math.min(turn, 0.2))
   }
   const flaps = s.id === 'ship' ? clamp(q / 3000, 0, 1) : 0 // in thick air the ship turns with its flaps instead
   s.rcs = returning(s) ? (turn / authority(s)) * (1 - flaps) : 0

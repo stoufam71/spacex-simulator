@@ -50,6 +50,7 @@ function preview() {
 function play() {
   const { id, part, assisted } = choice()
   state = startOf(id, part, assisted)
+  state.auto = auto
   letGo()
   engineKey = wasUrgent = false
   playing = true
@@ -94,6 +95,7 @@ function toMenu() {
 
 function setAuto(on: boolean) {
   auto = on
+  state.auto = on && !(state.phase === 'landing' && state.on) // taking over a burn the player started: finish it the careful way
   letGo()
   engineKey = false
   $('auto').hidden = !on
