@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { fly, guide, pilot, startOf } from '../src/guidance.ts'
-import { canSeparate, DT, dynamicPressure, step, type Input, type Part, type State } from '../src/sim.ts'
-import { VEHICLES, type VehicleId } from '../src/vehicles.ts'
+import { canSeparate, DEORBIT_TOLERANCE, DT, dynamicPressure, PAIRS, step, type Input, type Part, type State } from '../src/sim.ts'
+import { deg, VEHICLES, type VehicleId } from '../src/vehicles.ts'
 
 const vehicles: VehicleId[] = ['falcon', 'starship']
 const parts: Part[] = ['full', 'ascent', 'boostback', 'descent', 'final']
@@ -232,3 +232,90 @@ for (const id of vehicles) {
     assert.equal(run(s, () => idle).result?.title, 'Lost the rocket')
   })
 }
+
+for (const assisted of [true, false]) for (const auto of [true, false])
+  test(`deploy ${assisted ? 'assisted' : 'manual'}${auto ? ' auto' : ''}: releases every satellite and gets home`, () => {
+    const s = startOf('ship', 'deploy', assisted)
+    s.auto = auto
+    const phases = new Set<string>()
+    fly(s, (s) => { phases.add(s.phase); return false })
+    assert.ok(s.result?.ok, `${s.result?.title}: ${s.result?.reason}`)
+    assert.deepEqual([...phases], ['orbit', 'deploy', 'deorbit', 'descent', 'landing'])
+    assert.equal(s.lost, 0)
+    assert.equal(s.result.lines.find((l) => l.label === 'Satellites released')?.value, '24 of 24')
+  })
+
+test('deploy: the door only opens when the ship is lined up', () => {
+  const s = startOf('ship', 'deploy', true)
+  step(s, space)
+  assert.equal(s.phase, 'orbit')
+})
+
+test('deploy: a pair released while the ship turns too fast is lost', () => {
+  const s = fly(startOf('ship', 'deploy', false), (s) => s.door === 1)
+  step(s, space)
+  assert.deepEqual([s.pairs, s.lost], [PAIRS - 1, 0])
+  step(s, space)
+  assert.equal(s.pairs, PAIRS - 1, 'the next pair needs time to move up')
+  for (let i = 0; i < 3.1 / DT; i++) step(s, idle) // nobody stops the turn
+  step(s, space)
+  assert.deepEqual([s.pairs, s.lost], [PAIRS - 2, 1])
+  fly(s)
+  assert.equal(s.result?.lines.find((l) => l.label === 'Satellites released')?.value, '22 of 24')
+})
+
+test('deploy: assisted stops the turn after each pair by itself', () => {
+  const s = fly(startOf('ship', 'deploy', true), (s) => s.door === 1)
+  while (s.phase === 'deploy') step(s, space)
+  assert.equal(s.lost, 0)
+})
+
+test('deploy: a poor burn starts the re-entry off course, too much or too little keeps the ship in orbit', () => {
+  const burnt = (miss: number) => {
+    const s = fly(startOf('ship', 'deploy', true), (s) => s.phase === 'deorbit')
+    s.vx -= 100 - miss / 4000 // what a burn that misses by this much does
+    step(s, idle)
+    return s
+  }
+  for (const miss of [-12_000, 12_000]) {
+    const s = burnt(miss)
+    assert.equal(s.phase, 'descent')
+    assert.ok(Math.abs(s.impact - VEHICLES.ship.target.x - miss) < 200, `${s.impact}`)
+    assert.ok(fly(s).result?.ok, s.result?.reason)
+  }
+  for (const miss of [-2 * DEORBIT_TOLERANCE, 2 * DEORBIT_TOLERANCE]) {
+    const s = burnt(miss)
+    assert.equal(s.phase, 'deorbit')
+    assert.ok(fly(s).result?.ok, 'a second burn corrects it')
+  }
+})
+
+test('deploy: assisted settles on the marker when the player lets go near it', () => {
+  for (const release of [60 * deg, 75 * deg, 90 * deg]) {
+    const s = startOf('ship', 'deploy', true)
+    while (s.tilt < release) step(s, { steer: 1, throttle: 0, engine: false })
+    for (let i = 0; i < 12 / DT; i++) step(s, idle)
+    step(s, space)
+    assert.equal(s.phase, 'deploy', `let go at ${release / deg}, stopped at ${s.tilt / deg}`)
+  }
+})
+
+for (const assisted of [true, false])
+  test(`launch and deploy ${assisted ? 'assisted' : 'manual'}: liftoff to orbit to tower`, () => {
+    const s = startOf('starship', 'launch', assisted)
+    const phases = new Set<string>()
+    fly(s, (s) => { phases.add(s.phase); return false })
+    assert.ok(s.result?.ok, `${s.result?.title}: ${s.result?.reason}`)
+    assert.deepEqual([...phases], ['pad', 'ascent', 'staging', 'climb', 'orbit', 'deploy', 'deorbit', 'descent', 'landing'])
+    assert.ok(s.orbitError < 1000, `${s.orbitError}`)
+    assert.equal(s.lost, 0)
+  })
+
+test('launch and deploy: without steering, or with the engines off, the ship misses its orbit', () => {
+  for (const engine of [false, true]) {
+    const s = fly(startOf('starship', 'launch', true), (s) => s.phase === 'climb')
+    step(s, { ...idle, engine })
+    for (let i = 0; i < 700 / DT && !s.result; i++) step(s, idle)
+    assert.equal(s.result?.title, engine ? 'Fell back' : 'Wrong orbit')
+  }
+})

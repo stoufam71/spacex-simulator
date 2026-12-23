@@ -30,13 +30,13 @@ let typed = ''
 function choice() {
   const form = new FormData(setup)
   const part = form.get('part') as Part
-  return { id: part === 'return' ? 'ship' : form.get('id') as VehicleId, part, assisted: form.get('mode') === 'assisted' }
+  return { id: part === 'return' || part === 'deploy' ? 'ship' : part === 'launch' ? 'starship' : form.get('id') as VehicleId, part, assisted: form.get('mode') === 'assisted' }
 }
 
 function preview() {
   const falcon = new FormData(setup).get('id') === 'falcon'
-  $('return').hidden = falcon
-  if (falcon && choice().part === 'return') setup.querySelector<HTMLInputElement>('[value=full]')!.checked = true
+  $('return').hidden = $('deploy').hidden = $('launch').hidden = falcon
+  if (falcon && ['return', 'deploy', 'launch'].includes(choice().part)) setup.querySelector<HTMLInputElement>('[value=full]')!.checked = true
   const { assisted } = choice()
   const id = falcon ? 'falcon' : 'starship' // the ship returns from space, so the menu shows the full stack
   $('mode-note').textContent = forTouch(!assisted
@@ -260,6 +260,7 @@ function frame(now: number) {
   const warp = () => auto ? 1 : timeWarp(state) // autopilot keeps to the chosen speed
   if (playing && !paused.open && !state.result) {
     const separated = state.upper !== null
+    const { pairs, phase, id } = state
     // Faster means more ordinary frames, not longer ones, so flight and autopilot behave the same at any speed.
     for (let n = 0; n < Number(speeds.value) && !state.result; n++) {
       const time = Math.min(dt, 0.05) * warp() // a long stall slows the game instead of skipping it
@@ -272,7 +273,10 @@ function frame(now: number) {
       }
       passed += time
     }
-    if (state.upper && !separated) sound.clunk()
+    if (state.upper && !separated || state.id !== id || state.pairs < pairs && phase === 'deploy') sound.clunk()
+    if (state.id !== id) resetHud(state)
+    if (phase === 'deorbit' && state.phase === 'descent')
+      $('later').animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], 2200)
     const result = state.result as State['result'] // step() may have set it
     if (result) {
       if (result.ok) sound.success()

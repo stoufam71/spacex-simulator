@@ -100,7 +100,7 @@ VEHICLES.ship = {
   reserve: 45_000,
   length: 52,
   ref: 22,
-  engines: { ascent: 3, boostback: 3, entry: 3, landing: 3, final: 1 },
+  engines: { ascent: 6, boostback: 3, entry: 3, landing: 3, final: 1 },
   dragDown: 60,
   lift: 540,
   control: { rcs: 0.07, gimbal: 0.45, fins: 0.6 },

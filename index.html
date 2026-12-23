@@ -13,6 +13,8 @@
   <div role="status"><button type="button" tabindex="-1" id="auto" hidden>Autopilot on</button></div>
   <select id="jump" aria-label="Jump to phase" hidden></select>
 
+  <div id="later" aria-hidden="true">Half an orbit later</div>
+
   <div id="hud" hidden>
     <div class="top">
       <div id="flight"><b id="phase"></b><span id="clock"></span><span id="warp"></span></div>
@@ -36,7 +38,7 @@
             <button type="button" tabindex="-1" data-key="KeyW" aria-label="Throttle up">↑</button>
             <button type="button" tabindex="-1" data-key="KeyS" aria-label="Throttle down">↓</button>
           </div>
-          <button type="button" tabindex="-1" data-key="Space" class="go">Engine</button>
+          <button type="button" tabindex="-1" data-key="Space" class="go" id="main-key">Engine</button>
         </div>
       </div>
       <section class="dials">
@@ -55,7 +57,7 @@
         <div><output id="tilt"></output><small>tilt</small></div>
       </section>
       <section class="target" id="target-box">
-        <label>Landing point</label>
+        <label id="target-label"></label>
         <output id="miss"></output>
         <div class="track"><i class="goal"></i><i id="impact" class="impact"></i></div>
         <div class="ends"><span>West</span><span id="goal-name"></span><span>East</span></div>
@@ -91,6 +93,8 @@
         <label><input type="radio" name="part" value="descent"><span>Descent + landing</span></label>
         <label><input type="radio" name="part" value="final"><span>Final landing only</span></label>
         <label id="return" hidden><input type="radio" name="part" value="return"><span><b>Starship return</b><small>Re-entry, belly flop, flip and catch</small></span></label>
+        <label id="deploy" hidden><input type="radio" name="part" value="deploy"><span><b>Deploy satellites</b><small>Starts in orbit</small></span></label>
+        <label id="launch" hidden><input type="radio" name="part" value="launch"><span><b>Launch + deploy</b><small>From liftoff</small></span></label>
       </fieldset>
       <fieldset class="modes">
         <legend>Difficulty</legend>

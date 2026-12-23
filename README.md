@@ -67,6 +67,8 @@ Flight buttons appear on touch screens: tilt under the left thumb, throttle and 
 - **Descent + landing:** steer the falling booster, then land it.
 - **Final landing only:** the last few kilometres. The best place to start.
 - **Starship return:** re-entry, belly flop, flip and catch. Shown when Super Heavy + Starship is selected.
+- **Launch + deploy:** the satellite mission from liftoff. After stage separation you stay with Starship and follow the tilt marker up to orbit. Shown when Super Heavy + Starship is selected.
+- **Deploy satellites:** start in orbit at 275 km, line up, open the door and release 24 Starlinks in pairs with `Space`. Each pair turns the ship a little, and a pair released while it turns too fast hits the door and is lost. Then turn the engines forward, brake until the landing point reaches the tower, and fly the return. Based on Starship Flight 16 (December 2026). The orbit is simplified, the long coast is skipped, and the satellite and door sizes are estimates. Shown when Super Heavy + Starship is selected.
 
 ## Difficulty
 

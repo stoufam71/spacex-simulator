@@ -4,9 +4,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { Debris, Jets, Plasma, Plume, Smoke, Wake } from './effects.ts'
+import { Debris, Jets, Plasma, Plume, Satellites, Smoke, Wake } from './effects.ts'
 import type { Hangar } from './hangar.ts'
-import { buildRocket, engineLayout, type Rocket } from './rockets.ts'
+import { buildRocket, engineLayout, SLOT, type Rocket } from './rockets.ts'
 import { airDensity, baseX, baseY, fullThrust, returning, speed, type State } from './sim.ts'
 import { buildSite, type Site } from './sites.ts'
 import { noiseTexture, Sky, SUN } from './sky.ts'
@@ -36,6 +36,7 @@ export class View {
   private fire = new THREE.PointLight(0xffa050, 0, 900, 1) // slower falloff than real light: the flame is long, not a point
   private smoke = new Smoke(this.noise)
   private debris = new Debris()
+  private satellites = new Satellites()
   private models = new Map<VehicleId, { rocket: Rocket; site: Site; plume: Plume; upperPlume: Plume; jets: Jets; plasma: Plasma; wake: Wake }>()
   private flash = 0
   private shake = 0
@@ -49,6 +50,9 @@ export class View {
   private drop = 0
   private offset = new THREE.Vector3(0, 0, 200)
   private lastMode: CameraMode | null = null
+  private shown: VehicleId = 'falcon' // the model the flight uses now
+  private dropped: { group: THREE.Group; tilt: number; age: number } | null = null // the booster the ship left behind
+  private shift = 0 // metres the camera still lags along the hull after that
   private seen: { separated: boolean; ended: boolean } = { separated: false, ended: false }
   private scale = Math.min(devicePixelRatio, 1.5)
   private slow = 0
@@ -65,7 +69,7 @@ export class View {
     this.sun.shadow.mapSize.set(2048, 2048)
     this.sun.shadow.bias = -0.0004
     this.sun.shadow.normalBias = 0.15
-    this.scene.add(this.sky.mesh, this.sun, this.sun.target, this.fill, this.fire, this.smoke.mesh, this.debris.mesh)
+    this.scene.add(this.sky.mesh, this.sun, this.sun.target, this.fill, this.fire, this.smoke.mesh, this.debris.mesh, this.satellites.group)
     this.scene.environment = this.environment()
 
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
@@ -171,10 +175,15 @@ export class View {
   /** Call when a new flight starts. */
   reset(s: State) {
     this.model(s.id)
+    if (s.part === 'launch') this.model('ship') // built now, so the flight doesn't stutter at separation
+    this.shown = s.id
+    this.dropped = null
+    this.shift = 0
     for (const [id, m] of this.models)
       m.rocket.booster.visible = m.rocket.upper.visible = m.site.group.visible = id === s.id
     this.smoke.clear()
     this.debris.clear()
+    this.satellites.reset(s)
     this.flash = this.shake = this.close = this.burn = 0
     this.upperBurn = s.upper ? 1 : 0
     this.lastMode = null
@@ -186,6 +195,7 @@ export class View {
   render(s: State, dt: number, simDt: number, mode: CameraMode) {
     this.adapt(dt)
     this.time += simDt > 0 || mode === 'Menu' || s.result ? dt : 0
+    if (s.id !== this.shown) this.partWays(s)
     const m = this.model(s.id)
     const v = VEHICLES[s.id]
     const crashed = s.result !== null && !s.result.ok
@@ -219,13 +229,17 @@ export class View {
     if (moving) this.effects(s, simDt > 0 ? simDt : dt, power, spread, by)
     if (s.upper && !this.seen.separated) {
       this.seen.separated = true
-      this.flash = 0.2
-      this.shake = 0.35
-      for (let i = 0; i < 26; i++) this.smoke.add({
-        x: s.x + Math.sin(s.tilt) * (v.length - v.ref), y: s.y + Math.cos(s.tilt) * (v.length - v.ref),
-        vx: s.vx + (Math.random() - 0.5) * 90, vy: s.vy + (Math.random() - 0.5) * 90, vz: (Math.random() - 0.5) * 90,
-        size: 3, grow: 26, life: 1.6, alpha: 0.35, heat: s.id === 'starship' ? 0.6 : 0,
-      })
+      this.separation(s, v.length - v.ref)
+    }
+    if (this.dropped) {
+      const d = this.dropped
+      d.age += simDt
+      const back = 72.3 + 6 * d.age + 5.5 * d.age ** 2 // the ship pulls away under its own engines
+      const sin = Math.sin(d.tilt), cos = Math.cos(d.tilt)
+      d.group.position.set(bx - sin * back, by - cos * back, 0)
+      d.group.rotation.z = -d.tilt + 0.12 * d.age // the booster turns to go home
+      d.group.visible = d.age < 25
+      if (d.age >= 25) this.dropped = null
     }
     if (crashed && !this.seen.ended) this.explode(s)
     this.seen.ended = s.result !== null
@@ -254,7 +268,34 @@ export class View {
       falling ? 0.4 * smoothstep(push, 9_000, 60_000) * smoothstep(16_000 - s.y, 0, 4_000) : 0, windX, windY)
     this.smoke.update(moving ? (simDt > 0 ? simDt : dt) : 0, this.camera)
     this.debris.update(moving ? dt : 0)
+    this.satellites.update(s, simDt)
     this.composer.render(dt)
+  }
+
+  /** The satellite mission leaves the booster at separation and goes on with the ship. */
+  private partWays(s: State) {
+    const old = this.model(this.shown)
+    old.rocket.upper.visible = old.site.group.visible = false
+    this.shown = s.id
+    const m = this.model(s.id)
+    m.rocket.booster.visible = m.site.group.visible = true
+    m.rocket.pose(s, 0)
+    this.satellites.reset(s)
+    if (s.phase !== 'climb') return
+    this.dropped = { group: old.rocket.booster, tilt: s.tilt, age: 0 }
+    this.shift = -72.3
+    this.separation(s, -VEHICLES.ship.ref)
+  }
+
+  /** The puff and flash where the stages part, `along` metres up the hull. */
+  private separation(s: State, along: number) {
+    this.flash = 0.2
+    this.shake = 0.35
+    for (let i = 0; i < 26; i++) this.smoke.add({
+      x: s.x + Math.sin(s.tilt) * along, y: s.y + Math.cos(s.tilt) * along,
+      vx: s.vx + (Math.random() - 0.5) * 90, vy: s.vy + (Math.random() - 0.5) * 90, vz: (Math.random() - 0.5) * 90,
+      size: 3, grow: 26, life: 1.6, alpha: 0.35, heat: s.id === 'falcon' ? 0 : 0.6,
+    })
   }
 
   /** Turns the chase camera around the rocket, in radians. It stays there until reset. */
@@ -283,7 +324,8 @@ export class View {
     this.frame += ((returning(s) ? v.length : rocket.stackLength) - this.frame) * glide
     this.drop += ((s.phase === 'landing' || (s.phase === 'descent' && s.id !== 'ship') ? 0.22 : 0) - this.drop) * glide // keeps the engines above the flight display
     const length = this.frame
-    const middle = length / 2 - v.ref
+    this.shift *= cut ? 0 : 1 - glide
+    const middle = length / 2 - v.ref + this.shift
     const cx = s.x + Math.sin(s.tilt) * middle
     const cy = s.y + Math.cos(s.tilt) * middle
     let near = 2
@@ -296,9 +338,10 @@ export class View {
       fov = 74
       const sin = Math.sin(s.tilt), cos = Math.cos(s.tilt)
       const at = (x: number, y: number, z: number) => new THREE.Vector3(baseX(s) + x * cos + y * sin, baseY(s) - x * sin + y * cos, z)
-      this.camera.position.copy(at(-v.radius * 1.55 - 0.4, v.length * 0.8, v.radius * 1.35))
+      const doorway = s.phase === 'orbit' || s.door > 0 // watch the satellites leave
+      this.camera.position.copy(doorway ? at(-v.radius * 2.6, 40, v.radius * 1.9) : at(-v.radius * 1.55 - 0.4, v.length * 0.8, v.radius * 1.35))
       this.camera.up.set(sin, cos, 0)
-      this.camera.lookAt(at(v.radius * 0.7, -v.length * 0.12, v.radius * 0.2))
+      this.camera.lookAt(doorway ? at(-v.radius * 1.1, SLOT.y - 0.5, 0) : at(v.radius * 0.7, -v.length * 0.12, v.radius * 0.2))
     } else {
       const want = new THREE.Vector3()
       const target = new THREE.Vector3(cx, cy, 0)

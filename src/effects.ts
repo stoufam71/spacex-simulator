@@ -1,5 +1,8 @@
 // Exhaust, smoke, fire and debris.
 import * as THREE from 'three'
+import { buildSatellite, SLOT } from './rockets.ts'
+import { inOrbit, type State } from './sim.ts'
+import { VEHICLES } from './vehicles.ts'
 import { SUN } from './sky.ts'
 
 export class Plume {
@@ -485,5 +488,58 @@ export class Debris {
       this.mesh.setMatrixAt(i, m.compose(b.p, q.setFromEuler(b.r), b.size))
     })
     if (this.bits.length) this.mesh.instanceMatrix.needsUpdate = true
+  }
+}
+
+/** Satellites on their way out of the ship. Positions are relative to the ship, which moves at 7.7 km/s. */
+export class Satellites {
+  readonly group = new THREE.Group()
+  private list: { group: THREE.Group; wings: THREE.Object3D[]; lost: boolean; push: number; side: number; out: number; age: number; x: number; y: number; vx: number; vy: number }[] = []
+  private pairs = 0
+  private lost = 0
+  private speed = 0
+
+  reset(s: State) {
+    this.group.clear()
+    this.list = []
+    this.pairs = s.pairs
+    this.lost = s.lost
+    this.speed = s.vx
+  }
+
+  update(s: State, dt: number) {
+    if (s.pairs < this.pairs) for (const side of [-1, 1]) {
+      const { group, wings } = buildSatellite()
+      this.group.add(group)
+      this.list.push({ group, wings, side, lost: s.lost > this.lost, push: 4 + side * 0.3, // fast enough to be clear of the nose when the ship turns around
+         out: 0, age: 0, x: 0, y: 0, vx: 0, vy: 0 })
+    }
+    this.pairs = s.pairs
+    this.lost = s.lost
+    const gained = s.vx - this.speed // the ship brakes, they fly on
+    this.speed = s.vx
+    this.group.visible = inOrbit(s)
+    this.group.position.set(s.x, s.y, 0)
+    const sin = Math.sin(s.tilt), cos = Math.cos(s.tilt), above = SLOT.y - VEHICLES.ship.ref
+    for (const a of this.list) {
+      if (a.age === 0) { // still guided by the ship
+        a.out += a.push * dt
+        const up = above + a.side * 0.3
+        a.x = -a.out * cos + up * sin
+        a.y = a.out * sin + up * cos
+        a.group.rotation.z = -s.tilt
+        if (a.out < (a.lost ? 3.2 : 6.3)) { a.group.position.set(a.x, a.y, 0); continue }
+        const push = a.lost ? 2.2 : a.push, along = a.lost ? 0.9 + a.side * 0.3 : a.side * 0.12
+        a.vx = -push * cos + along * sin
+        a.vy = push * sin + along * cos
+      }
+      a.age += dt
+      a.vx -= gained
+      a.x += a.vx * dt
+      a.y += a.vy * dt
+      a.group.position.set(a.x, a.y, 0)
+      if (a.lost) { a.group.rotation.z += dt * 0.9 * a.side; a.group.rotation.x += dt * 0.6 }
+      else for (const [i, wing] of a.wings.entries()) wing.scale.z = (i ? -1 : 1) * Math.max(0.001, THREE.MathUtils.smoothstep(a.age, 2, 7))
+    }
   }
 }

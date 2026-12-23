@@ -3,7 +3,7 @@
 import { deg, VEHICLES, type VehicleId } from './vehicles.ts'
 import {
   airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, canSeparate, DT, dynamicPressure, fullThrust, gravity, mass,
-  onEntry, onPad, speed, step, type Input, type Part, type State,
+  DEORBIT_REACH, DEORBIT_TOLERANCE, DEPLOY_TILT, EARTH, ORBIT_HEIGHT, ORBIT_SPEED, inOrbit, linedUp, onEntry, onOrbit, onPad, pairReady, SAFE_SPIN, speed, step, type Input, type Part, type State,
 } from './sim.ts'
 
 export interface Guide {
@@ -52,6 +52,33 @@ export function guide(s: State): Guide {
     return g
   }
 
+  if (s.phase === 'climb') {
+    // Lean over just enough to be level at the right height when orbital speed is reached
+    const accel = (fullThrust(v, s.engines, s.y) * s.throttle) / m
+    const out = v.isp * 9.81 * v.vacuumGain
+    const left = Math.max(15, (out / accel) * (1 - Math.exp(-(1.08 * (ORBIT_SPEED - s.vx)) / out))) // seconds
+    const rise = (6 * (ORBIT_HEIGHT - s.y)) / left ** 2 - (4 * s.vy) / left + gravity(s.y) - s.vx ** 2 / (EARTH + s.y)
+    g.tilt = Math.acos(clamp(rise / accel, -0.4, 0.75))
+    if (!s.on) press(true, 'Press Space to restart the engines')
+    else g.cue = s.vx > 6500 ? 'Nearly at orbital speed' : 'Follow the marker to orbit'
+    return g
+  }
+  if (s.phase === 'orbit') {
+    g.tilt = DEPLOY_TILT
+    if (linedUp(s)) press(true, 'Press Space to open the door')
+    else g.cue = 'Turn to the marker'
+    return g
+  }
+  if (s.phase === 'deploy') {
+    g.tilt = DEPLOY_TILT
+    if (s.pairs === 0) g.cue = 'All satellites are out'
+    else if (s.door < 1) g.cue = 'Opening the door'
+    else if (Math.abs(s.spin) > SAFE_SPIN * 0.8) g.cue = 'Stop the turn first'
+    else if (pairReady(s)) press(true, 'Press Space to release two satellites')
+    else g.cue = 'The next two are moving up'
+    return g
+  }
+
   const over = s.impact - v.target.x // > 0: will land too far east
   if (s.phase === 'boostback') {
     const side = Math.sign(over) || 1 // -1 after overshooting: burn back the other way
@@ -66,6 +93,21 @@ export function guide(s: State): Guide {
     } else if (left < BOOSTBACK_TOLERANCE * 0.8) g.cue = 'On course for home'
     else if (Math.abs(s.tilt - g.tilt) < 20 * deg) press(true, 'Press Space for the boostback burn')
     else g.cue = side > 0 ? 'Tilt left to point back home' : 'Tilt right to point back home'
+    return g
+  }
+
+  if (s.phase === 'deorbit') { // like the boostback, but braking out of orbit
+    const side = Math.sign(over) || 1
+    const left = over * side
+    g.tilt = -90 * deg * side
+    g.throttle = left < 80_000 ? v.minThrottle : 1
+    const lead = ((fullThrust(v, s.engines, s.y) * s.power) / m) * DEORBIT_REACH * 0.22 // the engine takes a moment to die down
+    if (s.on) {
+      if (left < lead + 500 || Math.abs(s.tilt - g.tilt) > 90 * deg) press(false, 'Press Space to cut the engine')
+      else g.cue = left < 80_000 ? 'Throttle down, get ready to cut' : 'Brake until the landing point reaches the tower'
+    } else if (left < DEORBIT_TOLERANCE) g.cue = 'On course for home'
+    else if (Math.abs(s.tilt - g.tilt) < 10 * deg && s.door === 0) press(true, 'Press Space for the deorbit burn')
+    else g.cue = 'Turn the engines forward'
     return g
   }
 
@@ -186,7 +228,7 @@ export function pilot(s: State): Input {
       engine: g.engine !== s.on,
     }
   }
-  const brake = s.assisted ? s.spin * 0.25 : (s.spin * Math.abs(s.spin)) / (2 * Math.min(0.2, authority(s))) + s.spin * 0.12
+  const brake = s.assisted && !inOrbit(s) ? s.spin * 0.25 : (s.spin * Math.abs(s.spin)) / (2 * Math.min(0.2, authority(s))) + s.spin * 0.12
   const off = error - brake
   const throttle = s.auto && s.id === 'ship' && !s.on ? -1 // so the flip starts gently
     : s.hovering
@@ -216,7 +258,8 @@ const starts = new Map<string, State>()
 /** The state a part begins with, taken from a flight the pilot flew from the pad. */
 export function startOf(id: VehicleId, part: Part, assisted: boolean): State {
   if (part === 'return') return onEntry(assisted)
-  if (part === 'full' || part === 'ascent') return onPad(id, part, assisted)
+  if (part === 'deploy') return onOrbit(assisted)
+  if (part === 'full' || part === 'ascent' || part === 'launch') return onPad(id, part, assisted)
   const key = `${id}-${part}`
   if (!starts.has(key)) {
     const v = VEHICLES[id]

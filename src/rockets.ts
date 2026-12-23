@@ -1,7 +1,7 @@
 // Rocket models, built from code. A model's origin is the bottom of the booster, +y points to the nose.
 import * as THREE from 'three'
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { State } from './sim.ts'
+import { inOrbit, type State } from './sim.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
 
 /** Engine positions in metres, ordered so the first n are the ones lit when n engines burn. */
@@ -180,6 +180,7 @@ function engineBay(group: THREE.Group, r: number, y: number, depth: number, spok
 }
 const shield = new THREE.MeshStandardMaterial({ color: 0x2c2b2b, roughness: 0.9, metalness: 0.1, side: THREE.DoubleSide })
 const bayWall = new THREE.MeshStandardMaterial({ color: 0x6d7278, roughness: 0.55, metalness: 0.7, side: THREE.DoubleSide })
+const bayInside = new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.9, side: THREE.BackSide })
 const bayPlate = new THREE.MeshStandardMaterial({ color: 0x7a7f86, roughness: 0.6, metalness: 0.5 })
 
 /** A real lattice, so light and sky show through. Hinge at the origin, extends along +y. */
@@ -259,11 +260,32 @@ export interface Rocket {
 }
 
 interface Flap { mesh: THREE.Object3D; side: number; end: number }
+interface Ship { flaps: Flap[]; door: THREE.Object3D; load: THREE.Object3D }
+
+/** The slot the satellites leave through, on the side without tiles. Its size is an estimate. */
+export const SLOT = { y: 31.15, height: 1.5, half: 0.86 } // half: half its width, radians around the hull
+
+const satelliteBody = mergeGeometries([box(3.2, 0.22, 6.4), box(2.2, 0.12, 1.4).translate(0, 0.17, -1.6), box(2.2, 0.12, 1.4).translate(0, 0.17, 1.6)])
+const satelliteWing = box(3, 0.05, 9).translate(0, 0, 4.5)
+const satelliteSkin = new THREE.MeshStandardMaterial({ color: 0xb9bec4, roughness: 0.45, metalness: 0.6 })
+const solar = new THREE.MeshStandardMaterial({ color: 0x24407e, roughness: 0.3, metalness: 0.55 })
+
+/** A flat satellite. Its solar wings are folded away until they are scaled up along z. */
+export function buildSatellite() {
+  const group = new THREE.Group()
+  add(group, satelliteBody, satelliteSkin)
+  const wings = [1, -1].map((side) => {
+    const wing = add(group, satelliteWing, solar, 0, 0, side * 3.2)
+    wing.scale.z = side * 0.001
+    return wing
+  })
+  return { group, wings }
+}
 
 /** Starship, standing on y = L. Its tiled belly faces +x. */
 const SHIP_EXIT = -0.4 // height of the ship's inner nozzle exits
 
-function buildShip(group: THREE.Group, r: number, L: number): Flap[] {
+function buildShip(group: THREE.Group, r: number, L: number): Ship {
   const flaps: Flap[] = []
   const ship = steel(22)
   const tiles = new THREE.MeshStandardMaterial({
@@ -279,7 +301,22 @@ function buildShip(group: THREE.Group, r: number, L: number): Flap[] {
     }),
   })
   const S = L + 38
-  add(group, new THREE.CylinderGeometry(r, r, 38, 64, 1, true), ship, 0, L + 19)
+  // A piece of the hull, with the steel running on from one piece to the next
+  const barrel = (from: number, to: number, start = 0, turn = Math.PI * 2, radius = r) => {
+    const g = new THREE.CylinderGeometry(radius, radius, to - from, Math.ceil(turn * 10.2), 1, true, start, turn).translate(0, (from + to) / 2, 0)
+    const uv = g.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (start + uv.getX(i) * turn) / (Math.PI * 2), (from + uv.getY(i) * (to - from)) / 38)
+    return g
+  }
+  const low = SLOT.y - SLOT.height / 2, high = SLOT.y + SLOT.height / 2, west = Math.PI * 1.5
+  add(group, mergeGeometries([barrel(0, low), barrel(high, 38), barrel(low, high, west + SLOT.half, Math.PI * 2 - 2 * SLOT.half)]), ship, 0, L)
+  add(group, new THREE.CylinderGeometry(r - 0.12, r - 0.12, 3, 48), bayInside, 0, L + SLOT.y)
+  const door = add(group, barrel(low - 0.05, high + 0.05, west - SLOT.half - 0.03, 2 * SLOT.half + 0.06, r - 0.05), ship, 0, L)
+  const load = new THREE.Group() // the next two satellites
+  load.position.y = L + SLOT.y
+  for (const y of [-0.3, 0.3]) add(load, satelliteBody, satelliteSkin, 0, y)
+  load.visible = false
+  group.add(load)
   add(group, lathe(nose(r, S, 14)), ship)
   add(group, new THREE.CylinderGeometry(r + 0.07, r + 0.07, 37.6, 48, 1, true, 0, Math.PI), tiles, 0, L + 19.2)
   add(group, lathe(nose(r, S, 14, 0.07), 0, Math.PI), tiles)
@@ -308,7 +345,7 @@ function buildShip(group: THREE.Group, r: number, L: number): Flap[] {
     add(port, tube(0.42, 0.06, 0.42, 32), dark, 0, 0.17)
     group.add(port)
   }
-  return flaps
+  return { flaps, door, load }
 }
 
 const FIN_TURN = 0.45 // radians, the furthest a grid fin turns
@@ -322,6 +359,7 @@ export function buildRocket(id: VehicleId): Rocket {
   const fins: { hinge: THREE.Object3D; angle: number }[] = []
   const legs: { hinge: THREE.Object3D; strut: THREE.Object3D }[] = []
   let flaps: Flap[] = []
+  let ship: Ship | null = null
   let spread = 0 // how far the ship's flaps are out, 0 to 1
   let finTurn = 0
   let deploy = 0
@@ -412,7 +450,8 @@ export function buildRocket(id: VehicleId): Rocket {
     add(upper, lathe(nose(2.6, L + 19.3, 6.8)), clean)
     add(upper, box(0.05, 12.8, 0.12), dark, 0, L + 19.2, 2.6)
   } else if (id === 'ship') {
-    flaps = buildShip(booster, r, 0)
+    ship = buildShip(booster, r, 0)
+    flaps = ship.flaps
     // Catch pins, level with the arms
     for (const side of [-1, 1]) add(booster, tube(0.3, 1.6, 0.3, 16).rotateX(Math.PI / 2), metal, 0, 38, side * (r + 0.6))
   } else {
@@ -429,7 +468,7 @@ export function buildRocket(id: VehicleId): Rocket {
     for (const y of [L - 0.15, top + 0.1]) add(booster, new THREE.TorusGeometry(r - 0.15, 0.17, 10, 72).rotateX(Math.PI / 2), metal, 0, y)
     for (const a of [0.9, Math.PI - 0.9, Math.PI + 0.9, -0.9]) add(mount(a, 14, r), box(1.1, 24, 1.7), hull)
 
-    flaps = buildShip(upper, r, L)
+    flaps = buildShip(upper, r, L).flaps
   }
 
   const glowColor = new THREE.Color(small ? 0xffc27a : 0xd9c8ff)
@@ -459,7 +498,11 @@ export function buildRocket(id: VehicleId): Rocket {
       glows.instanceMatrix.needsUpdate = true
 
       // Folded back on the way up and for the catch, spread and working during the fall.
-      const falling = s.id === 'ship' && !s.on && !s.result
+      if (ship) {
+        ship.door.position.y = -1.65 * s.door // slides down inside the hull
+        ship.load.visible = s.door > 0 && s.pairs > 0 && s.sinceRelease > 2.6
+      }
+      const falling = s.id === 'ship' && !s.on && !s.result && !inOrbit(s) && s.phase !== 'climb'
       spread = dt === 0 ? +falling : spread + (+falling - spread) * (1 - Math.exp(-dt * 3))
       for (const { mesh, side, end } of flaps)
         mesh.rotation.y = -side * (Math.PI / 2 - 0.25 + (s.id === 'ship' ? THREE.MathUtils.lerp(0.9, 0.05 + Math.max(-0.4, Math.min(0.4, end * s.spin * 2.5)), spread) : 0))

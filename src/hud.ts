@@ -1,24 +1,28 @@
 import { guide } from './guidance.ts'
 import { engineLayout } from './rockets.ts'
-import { baseY, missLimit, returning, speed, type Part, type State } from './sim.ts'
+import { baseY, CLIMB_PROP, missLimit, ORBIT_SPEED, PAIRS, returning, speed, type Part, type State } from './sim.ts'
 import { VEHICLES } from './vehicles.ts'
 
 export const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T
 
-const PHASES = { pad: 'On the pad', ascent: 'Ascent', staging: 'Stage separation', boostback: 'Boostback', descent: 'Descent', landing: 'Landing' }
+const PHASES = { pad: 'On the pad', ascent: 'Ascent', staging: 'Stage separation', boostback: 'Boostback', descent: 'Descent', landing: 'Landing', orbit: 'In orbit', deploy: 'Satellite release', deorbit: 'Deorbit burn', climb: 'Climb to orbit' }
 
 export const phaseName = (s: State) =>
   s.id === 'ship' && s.phase === 'descent' ? (s.y > 20_000 ? 'Re-entry' : 'Belly flop') : PHASES[s.phase]
 
 /** The names of the phases a mission goes through, in order. */
 export function phasesOf(part: Part) {
-  const all = Object.values(PHASES)
+  const all = Object.values(PHASES).slice(0, 6)
+  const space = [PHASES.orbit, PHASES.deploy, PHASES.deorbit]
+  const home = ['Re-entry', 'Belly flop', PHASES.landing]
   return part === 'full' ? all
     : part === 'ascent' ? all.slice(0, 3)
     : part === 'boostback' ? [PHASES.boostback]
     : part === 'descent' ? [PHASES.descent, PHASES.landing]
     : part === 'final' ? [PHASES.landing]
-    : ['Re-entry', 'Belly flop', PHASES.landing]
+    : part === 'deploy' ? [...space, ...home]
+    : part === 'launch' ? [...all.slice(0, 3), PHASES.climb, ...space.slice(1), ...home] // it arrives lined up, so 'In orbit' is over at once
+    : home
 }
 const SVG = 'http://www.w3.org/2000/svg'
 const degrees = 180 / Math.PI
@@ -32,7 +36,7 @@ function text(id: string, value: string) {
 }
 /** Names the on-screen buttons instead of the keys on a touch screen. */
 export const forTouch = (hint: string) => !document.body.classList.contains('touch') ? hint : hint
-  .replace('Press Space', 'Tap Engine').replace('A and D', '← and →').replace(/\b(Hold|hold) S\b/, '$1 ↓').replace('Hold A', 'Hold ←').replace('Hold D', 'Hold →')
+  .replace('Press Space', `Tap ${$('main-key').textContent}`).replace('A and D', '← and →').replace(/\b(Hold|hold) S\b/, '$1 ↓').replace('Hold A', 'Hold ←').replace('Hold D', 'Hold →')
 const turn = (id: string, radians: number) => $(id).setAttribute('transform', `rotate(${(radians * degrees).toFixed(1)})`)
 
 for (let a = 0; a < 360; a += 30) {
@@ -72,6 +76,7 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   text('warp', warp * speedUp > 1 ? `${warp * speedUp}x speed` : '')
   text('camera', camera)
   text('speed-up', `${speedUp}x`)
+  text('main-key', s.phase === 'orbit' ? 'Door' : s.phase === 'deploy' ? 'Release' : 'Engine')
   text('cue', s.result ? '' : forTouch(g.cue))
   $('cue').classList.toggle('urgent', g.urgent)
 
@@ -92,8 +97,18 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   text('tilt', `${Math.round(s.tilt * degrees)}°`)
   $('flame').style.transform = `scaleY(${s.result ? 0 : s.power})`
 
+  const loaded = s.phase === 'orbit' || s.phase === 'deploy'
   $('target-box').style.visibility = home ? 'visible' : 'hidden'
-  if (home) {
+  const climb = s.phase === 'climb'
+  $('target-box').classList.toggle('count', loaded || climb)
+  text('target-label', loaded ? 'Satellites' : climb ? 'Orbital speed' : 'Landing point')
+  if (climb) {
+    text('miss', `${Math.floor((100 * s.vx) / ORBIT_SPEED)}% reached`)
+    $('miss').classList.remove('good')
+  } else if (loaded) {
+    text('miss', `${2 * (PAIRS - s.pairs - s.lost)} of ${2 * PAIRS} released${s.lost ? `, ${2 * s.lost} lost` : ''}`)
+    $('miss').classList.toggle('good', s.pairs < PAIRS && !s.lost)
+  } else if (home) {
     const miss = s.impact - v.target.x
     const far = Math.abs(miss)
     const side = miss > 0 ? 'east' : 'west'
@@ -108,7 +123,7 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   text('throttle', s.on ? `${Math.round(s.throttle * 100)}%` : 'Off')
   $('throttle-bar').style.transform = `scaleX(${s.result ? 0 : s.power})`
   text('fuel', `${(s.prop / 1000).toFixed(s.prop < 100_000 ? 1 : 0)} t`)
-  $('fuel-bar').style.transform = `scaleX(${s.prop / v.prop})`
+  $('fuel-bar').style.transform = `scaleX(${Math.min(1, s.prop / (climb ? CLIMB_PROP : v.prop))})`
   $('reserve').style.visibility = home ? 'hidden' : 'visible'
   $('stress-bar').style.transform = `scaleX(${Math.min(1, s.stress)})`
   $('stress-bar').parentElement!.classList.toggle('high', s.stress > 0.7)

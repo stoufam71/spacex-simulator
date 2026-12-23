@@ -75,12 +75,21 @@ vec4 tex(vec2 p) { return texture2D(uNoise, p); }
 // Two turned copies that never line up, so the tile does not show.
 vec4 loose(vec2 p) { return (tex(p) + tex(mat2(0.62, 0.55, -0.55, 0.62) * p + 0.37) - 1.0) * 0.72 + 0.5; }
 
+// From orbit: whole weather systems, because the small pattern below would repeat in a grid
+float weatherAt(vec2 p) {
+  float n = loose(p / 1700000.0).r * 0.42 + loose(p / 430000.0 + 0.3).g * 0.33 + loose(p / 117000.0).b * 0.17 + loose(p / 31000.0).r * 0.08;
+  return smoothstep(0.47, 0.68, n);
+}
+
 float cloudAt(vec2 p) {
+  float high = smoothstep(TOP, 220000.0, uCam.y);
+  if (high == 1.0) return weatherAt(p);
   vec2 q = p + vec2(uTime * 6.0, 0.0);
   float n = tex(q / 47000.0).r * 0.55 + loose(q / 11000.0 + 0.3).g * 0.45;
   n += (loose(q / 2300.0).b - 0.5) * 0.16;
   float open = smoothstep(2500.0, 11000.0, length(p + vec2(400.0, 0.0))); // clear sky over the site
-  return smoothstep(0.52, 0.72, n) * open;
+  float c = smoothstep(0.52, 0.72, n) * open;
+  return high > 0.0 ? mix(c, weatherAt(p), high) : c;
 }
 
 vec3 ground(vec2 p, vec3 dir, float dist) {
@@ -160,14 +169,15 @@ void main() {
   // Clouds are one curved layer with shading faked by looking toward the sun.
   vec2 layer = shell(h, dir.y, CLOUDS);
   float tc = h > CLOUDS ? layer.x : (hits ? -1.0 : layer.y);
-  if (tc > 0.0 && tc < 260000.0) {
+  float reach = 260000.0 + 5.0 * max(h - TOP, 0.0); // from orbit the eye sees much farther
+  if (tc > 0.0 && tc < reach) {
     vec2 p = uCam.xz + dir.xz * tc;
     float c = cloudAt(p);
     if (c > 0.0) {
       float thick = cloudAt(p + uSun.xz * 700.0);
       float light = mix(1.0, 0.5, thick * (h > CLOUDS ? 0.7 : 1.0));
       vec3 cloud = vec3(1.0, 0.95, 0.88) * light * (h > CLOUDS ? 0.95 : 0.8) + vec3(0.06, 0.08, 0.12);
-      float a = c * 0.94 * smoothstep(0.0, 1200.0, tc) * smoothstep(260000.0, 90000.0, tc);
+      float a = c * 0.94 * smoothstep(0.0, 1200.0, tc) * smoothstep(reach, reach * 0.346, tc);
       color = mix(color, cloud, a);
       if (!hits) to = mix(to, tc, a);
     }
