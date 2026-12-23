@@ -78,7 +78,7 @@ const DEORBIT = 100 // m/s to brake for a landing at the tower
 export const DEORBIT_REACH = 4_000 // metres the landing point moves for each m/s
 export const DEORBIT_TOLERANCE = 15_000
 export const PAIRS = 12
-export const DEPLOY_TILT = 90 * deg // nose first, belly to the Earth, so the satellites leave upward
+export const DEPLOY_TILT = 0 // upright, engines toward the Earth, as filmed on Flights 14 and 15. The satellites leave sideways
 const ALIGNED = 5 * deg
 const RELEASE_TIME = 3 // seconds between pairs
 const RELEASE_KICK = 0.05 // rad/s each pair turns the ship by as it leaves
@@ -176,7 +176,7 @@ function enterAir(s: State, miss: number) {
 export function onOrbit(assisted: boolean): State {
   const s = onPad('ship', 'deploy', assisted)
   return Object.assign(s, {
-    phase: 'orbit', t: 35 * 60, x: 300_000, y: ORBIT_HEIGHT, vx: ORBIT_SPEED, tilt: 40 * deg, hold: 40 * deg,
+    phase: 'orbit', t: 35 * 60, x: 300_000, y: ORBIT_HEIGHT, vx: ORBIT_SPEED, tilt: 90 * deg, hold: 90 * deg,
     prop: ORBIT_PROP, impact: orbitImpact(ORBIT_SPEED), pairs: PAIRS, sinceRelease: RELEASE_TIME,
   })
 }
@@ -369,9 +369,9 @@ export function step(s: State, input: Input, dt = DT) {
     } else {
       if (s.phase === 'landing' && s.on) s.hold = 0
       else if (falling) s.hold = bellyFirst(s)
-      else if (inOrbit(s)) { // let go near level, and it settles there: both markers in orbit are level
-        const level = Math.sign(s.hold) * DEPLOY_TILT
-        if (Math.abs(s.hold - level) < 45 * deg) s.hold = level
+      else if (inOrbit(s)) { // let go near the marker, and it settles there
+        const marker = s.phase === 'deorbit' ? Math.sign(s.hold) * 90 * deg : DEPLOY_TILT
+        if (Math.abs(s.hold - marker) < 45 * deg) s.hold = marker
       }
       want = clamp(1.6 * (s.hold - s.tilt), -rate, rate)
       if (space) { // thrusters alone are weak: slow down early enough to stop at the angle

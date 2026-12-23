@@ -291,9 +291,9 @@ test('deploy: a poor burn starts the re-entry off course, too much or too little
 })
 
 test('deploy: assisted settles on the marker when the player lets go near it', () => {
-  for (const release of [60 * deg, 75 * deg, 90 * deg]) {
+  for (const release of [30 * deg, 15 * deg, 0]) {
     const s = startOf('ship', 'deploy', true)
-    while (s.tilt < release) step(s, { steer: 1, throttle: 0, engine: false })
+    while (s.tilt > release) step(s, { steer: -1, throttle: 0, engine: false })
     for (let i = 0; i < 12 / DT; i++) step(s, idle)
     step(s, space)
     assert.equal(s.phase, 'deploy', `let go at ${release / deg}, stopped at ${s.tilt / deg}`)

@@ -21,7 +21,7 @@ export function phasesOf(part: Part) {
     : part === 'descent' ? [PHASES.descent, PHASES.landing]
     : part === 'final' ? [PHASES.landing]
     : part === 'deploy' ? [...space, ...home]
-    : part === 'launch' ? [...all.slice(0, 3), PHASES.climb, ...space.slice(1), ...home] // it arrives lined up, so 'In orbit' is over at once
+    : part === 'launch' ? [...all.slice(0, 3), PHASES.climb, ...space, ...home]
     : home
 }
 const SVG = 'http://www.w3.org/2000/svg'

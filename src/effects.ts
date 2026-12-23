@@ -529,7 +529,7 @@ export class Satellites {
         a.y = a.out * sin + up * cos
         a.group.rotation.z = -s.tilt
         if (a.out < (a.lost ? 3.2 : 6.3)) { a.group.position.set(a.x, a.y, 0); continue }
-        const push = a.lost ? 2.2 : a.push, along = a.lost ? 0.9 + a.side * 0.3 : a.side * 0.12
+        const push = a.lost ? 2.2 : a.push, along = a.lost ? 0.9 + a.side * 0.3 : 0.45 + a.side * 0.12 // a little toward the nose: they pass over the ship when it brakes
         a.vx = -push * cos + along * sin
         a.vy = push * sin + along * cos
       }
