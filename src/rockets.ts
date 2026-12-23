@@ -74,7 +74,6 @@ const steel = (rings: number) => {
 
 const dark = new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: 0.65, metalness: 0.3 })
 const metal = new THREE.MeshStandardMaterial({ color: 0x8b9097, roughness: 0.42, metalness: 0.9 })
-const nozzle = new THREE.MeshStandardMaterial({ color: 0x5b5450, roughness: 0.4, metalness: 0.9, side: THREE.DoubleSide })
 
 function add(parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geometry, material)
@@ -98,8 +97,90 @@ const nose = (r: number, y0: number, h: number, grow = 0): [number, number][] =>
     return [Math.max(0.001, (r + grow) * Math.sqrt(1 - t ** 2.1)), y0 + h * t]
   })
 
-const bell = (r: number, h: number) =>
-  lathe([[r * 0.32, 0], [r * 0.3, -h * 0.12], [r * 0.55, -h * 0.35], [r * 0.82, -h * 0.68], [r, -h]])
+/** Engine bell skin, throat at the top: fine cooling channels, tinted by heat towards the throat and sooty at the lip. */
+const bellSkin = (throat: string, middle: string, lip: string, channels: number, roughness: number) => new THREE.MeshStandardMaterial({
+  roughness, metalness: 0.85, side: THREE.DoubleSide,
+  map: canvasTexture(1024, 256, (c) => {
+    const g = c.createLinearGradient(0, 0, 0, 256)
+    g.addColorStop(0, lip)
+    g.addColorStop(0.12, middle)
+    g.addColorStop(0.65, middle)
+    g.addColorStop(1, throat)
+    c.fillStyle = g
+    c.fillRect(0, 0, 1024, 256)
+    c.fillStyle = 'rgba(0,0,0,.28)'
+    for (let i = 0; i < channels; i++) c.fillRect((i / channels) * 1024, 0, 512 / channels, 256)
+    streaks(c, 1024, 256, 60, '#1a1512', 0.25)
+  }),
+})
+
+const ENGINES = {
+  merlin: { r: 0.46, h: 1.35, throat: 0.3, skin: bellSkin('#8a6a50', '#6a5f58', '#3a3431', 128, 0.42) },
+  merlinVacuum: { r: 1.35, h: 3, throat: 0.13, skin: bellSkin('#8d7a68', '#59534f', '#48423e', 64, 0.5) },
+  raptor: { r: 0.58, h: 1.6, throat: 0.24, skin: bellSkin('#b08a62', '#a9a6a2', '#6b6460', 128, 0.32) },
+  raptorVacuum: { r: 1.12, h: 2.6, throat: 0.14, skin: bellSkin('#b08a62', '#9c9a97', '#69635f', 128, 0.36) },
+}
+const inside = bellSkin('#060404', '#54443a', '#a38c7a', 96, 0.55)
+
+/** One engine with the centre of its nozzle exit at the origin. Its plumbing is on the local x axis. */
+function engineShape(kind: keyof typeof ENGINES) {
+  const { r, h, throat } = ENGINES[kind]
+  const rt = r * throat
+  const spin = (points: [number, number][]) => new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), 48)
+  const pipe = (width: number, ...points: [number, number, number][]) =>
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), 16, width, 10)
+  const hoop = (radius: number, width: number, y: number) => new THREE.TorusGeometry(radius, width, 8, 48).rotateX(Math.PI / 2).translate(0, y, 0)
+
+  // Opens quickly below the throat, then straightens out
+  const wall = (t: number) => rt + (r - rt) * (1 - (1 - t) ** 1.9) * (0.86 + 0.14 * t)
+  const bell = (gap: number) => Array.from({ length: 21 }, (_, i): [number, number] => [wall(1 - i / 20) - gap, (h * i) / 20])
+  const top = h + rt * 1.5
+  const skin = spin(bell(0))
+  const lining = spin([...bell(0.018), [rt * 1.6, top], [0.001, top]])
+  const metalParts: THREE.BufferGeometry[] = [hoop(r - 0.006, 0.02, 0.012), hoop(wall(0.28) + 0.005, 0.016, h * 0.72)]
+  const darkParts: THREE.BufferGeometry[] = [spin([[rt + 0.01, h], [rt * 1.8, top], [rt * 1.8, top + 0.35], [0.001, top + 0.35]])]
+
+  if (kind === 'merlin') {
+    metalParts.push(hoop(wall(0.6) + 0.005, 0.014, h * 0.4))
+    darkParts.push(spin([[r * 0.93, 0.36], [r * 1.02, 0.46], [r * 1.02, 0.6]])) // heat blanket where the bell enters the base
+    metalParts.push(pipe(0.055, [0.36, 0.75, 0.36], [0.37, 0.5, 0.37], [0.38, 0.27, 0.38])) // turbine exhaust, in the corner between bells
+  } else if (kind === 'merlinVacuum') {
+    metalParts.push(hoop(wall(0.7) + 0.005, 0.025, h * 0.3), hoop(wall(0.12) + 0.05, 0.09, h * 0.88))
+  } else {
+    // Raptor's two pumps stand beside the chamber: no shroud covers them on Raptor 3
+    const y = h + 0.1
+    metalParts.push(hoop(rt * 1.9, 0.055, y), tube(0.17, 0.75, 0.15, 24).translate(0.3, y + 0.5, 0), tube(0.14, 0.6, 0.13, 24).translate(-0.29, y + 0.45, 0),
+      hoop(0.17, 0.03, 0).translate(0.3, y + 0.3, 0), hoop(0.14, 0.03, 0).translate(-0.29, y + 0.3, 0),
+      pipe(0.06, [0.3, y + 0.2, 0], [0.3, y - 0.05, 0.12], [0.1, y - 0.02, 0.22]),
+      pipe(0.05, [-0.29, y + 0.2, 0], [-0.3, y - 0.05, -0.1], [-0.1, y - 0.02, -0.22]),
+      pipe(0.045, [0.3, y + 0.8, 0], [0.05, y + 0.95, 0.12], [-0.29, y + 0.7, 0]))
+    darkParts.push(tube(0.1, 1, 0.1, 16).translate(0, y + 0.9, 0)) // mount, runs up into the tank
+  }
+  return mergeGeometries([skin, lining, mergeGeometries(metalParts), mergeGeometries(darkParts)], true)
+}
+
+/** Engines at the given positions, each turned so its plumbing points away from the middle. */
+function addEngines(group: THREE.Group, kind: keyof typeof ENGINES, places: [number, number][], y: number) {
+  const mesh = new THREE.InstancedMesh(engineShape(kind), [ENGINES[kind].skin, inside, metal, dark], places.length)
+  const at = new THREE.Matrix4()
+  places.forEach(([x, z], i) => mesh.setMatrixAt(i, at.makeRotationY(-Math.atan2(z, x)).setPosition(x, y, z)))
+  mesh.castShadow = mesh.receiveShadow = true
+  mesh.frustumCulled = false
+  group.add(mesh)
+}
+
+/** The hollow end of a 9 m stage: a rim, the inner wall, and a ribbed plate the Raptors hang from. */
+function engineBay(group: THREE.Group, r: number, y: number, depth: number, spokes: number) {
+  const wall = r - 0.6 // leans inward, clear of the roots of the flaps
+  add(group, toCreasedNormals(lathe([[r, y], [r - 0.12, y], [r - 0.12, y + 0.3], [wall, y + 1.3], [wall, y + depth]]), 0.5), bayWall)
+  add(group, new THREE.CircleGeometry(wall, 64).rotateX(Math.PI / 2), bayPlate, 0, y + depth)
+  const ribs: THREE.BufferGeometry[] = [1.65, 3.1].map((k) => new THREE.TorusGeometry(k, 0.07, 8, 64).rotateX(Math.PI / 2))
+  for (let i = 0; i < spokes; i++) ribs.push(box(wall - 1.65, 0.3, 0.07).translate((wall + 1.65) / 2, -0.1, 0).rotateY(((i + 0.5) / spokes) * Math.PI * 2))
+  add(group, mergeGeometries(ribs), metal, 0, y + depth)
+}
+const shield = new THREE.MeshStandardMaterial({ color: 0x2c2b2b, roughness: 0.9, metalness: 0.1, side: THREE.DoubleSide })
+const bayWall = new THREE.MeshStandardMaterial({ color: 0x6d7278, roughness: 0.55, metalness: 0.7, side: THREE.DoubleSide })
+const bayPlate = new THREE.MeshStandardMaterial({ color: 0x7a7f86, roughness: 0.6, metalness: 0.5 })
 
 /** A real lattice, so light and sky show through. Hinge at the origin, extends along +y. */
 function gridFin(w: number, h: number, cells: number, depth: number) {
@@ -180,6 +261,8 @@ export interface Rocket {
 interface Flap { mesh: THREE.Object3D; side: number; end: number }
 
 /** Starship, standing on y = L. Its tiled belly faces +x. */
+const SHIP_EXIT = -0.4 // height of the ship's inner nozzle exits
+
 function buildShip(group: THREE.Group, r: number, L: number): Flap[] {
   const flaps: Flap[] = []
   const ship = steel(22)
@@ -196,15 +279,14 @@ function buildShip(group: THREE.Group, r: number, L: number): Flap[] {
     }),
   })
   const S = L + 38
-  add(group, tube(r, 38), ship, 0, L + 19)
+  add(group, new THREE.CylinderGeometry(r, r, 38, 64, 1, true), ship, 0, L + 19)
   add(group, lathe(nose(r, S, 14)), ship)
   add(group, new THREE.CylinderGeometry(r + 0.07, r + 0.07, 37.6, 48, 1, true, 0, Math.PI), tiles, 0, L + 19.2)
   add(group, lathe(nose(r, S, 14, 0.07), 0, Math.PI), tiles)
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2
-    const wide = i % 2 === 0
-    add(group, bell(wide ? 1.1 : 0.62, wide ? 2.6 : 1.7), nozzle, Math.cos(a) * (wide ? 2.7 : 1), L + 0.9, Math.sin(a) * (wide ? 2.7 : 1))
-  }
+  const layout = engineLayout('ship')
+  engineBay(group, r, L, 2.6, 12)
+  addEngines(group, 'raptor', layout.slice(0, 3), L + SHIP_EXIT)
+  addEngines(group, 'raptorVacuum', layout.slice(3), L - 0.9)
   const flap = (w: number, h: number, top: number) => {
     const shape = new THREE.Shape([[0, 0], [w, 0], [w, h * top], [0, h]].map(([x, y]) => new THREE.Vector2(x, y)))
     return new THREE.ExtrudeGeometry(shape, { depth: 0.6, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 2 }).translate(0, 0, -0.3)
@@ -243,16 +325,13 @@ export function buildRocket(id: VehicleId): Rocket {
 
   const layout = engineLayout(id)
   const small = id === 'falcon'
-  const er = small ? 0.46 : 0.62
-  const eh = small ? 1.3 : 1.9
-  const engines = new THREE.InstancedMesh(bell(er, eh), nozzle, layout.length)
+  const er = small ? ENGINES.merlin.r : ENGINES.raptor.r
   const glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff })
   const glows = new THREE.InstancedMesh(new THREE.CircleGeometry(er * 0.9, 20).rotateX(Math.PI / 2), glowMaterial, layout.length)
   const at = new THREE.Matrix4()
-  layout.forEach(([x, z], i) => engines.setMatrixAt(i, at.makeTranslation(x, eh, z)))
-  engines.castShadow = true
-  glows.frustumCulled = engines.frustumCulled = false
-  booster.add(engines, glows)
+  glows.frustumCulled = false
+  booster.add(glows)
+  if (id !== 'ship') addEngines(booster, small ? 'merlin' : 'raptor', layout, 0)
 
   /** A pivot on the hull whose local +x points away from the rocket. */
   const mount = (angle: number, y: number, radius = r) => {
@@ -281,10 +360,17 @@ export function buildRocket(id: VehicleId): Rocket {
 
   if (small) {
     const hull = new THREE.MeshStandardMaterial({ map: white(0.75), roughness: 0.45, metalness: 0.05 })
-    add(booster, tube(r, L - 9), hull, 0, 1.2 + (L - 9) / 2)
+    add(booster, new THREE.CylinderGeometry(r, r, L - 9, 64, 1, true), hull, 0, 1.2 + (L - 9) / 2)
     add(booster, tube(r + 0.02, 7.8), dark, 0, L - 3.9)
-    add(booster, tube(r + 0.12, 1.5, r + 0.05), dark, 0, 1.3)
+    add(booster, lathe([[r + 0.12, 0.55], [r + 0.05, 2.05], [r - 0.02, 2.05]]), dark)
     add(booster, box(0.35, L - 10, 0.5), dark, 0, L / 2 - 1, r)
+    // Base heat shield: a plate with an opening and a bay for each engine
+    const plate = new THREE.Shape().absarc(0, 0, r + 0.12, 0, Math.PI * 2)
+    plate.holes.push(...layout.map(([x, z]) => new THREE.Path().absarc(x, -z, 0.43, 0, Math.PI * 2)))
+    add(booster, new THREE.ShapeGeometry(plate, 32).rotateX(-Math.PI / 2), shield, 0, 0.55)
+    const base: THREE.BufferGeometry[] = [new THREE.TorusGeometry(r - 0.02, 0.05, 8, 64).rotateX(Math.PI / 2), new THREE.TorusGeometry(0.64, 0.025, 8, 48).rotateX(Math.PI / 2)]
+    for (let i = 0; i < 8; i++) base.push(box(r - 0.68, 0.09, 0.035).translate((r + 0.64) / 2, 0, 0).rotateY(((i + 0.5) / 8) * Math.PI * 2))
+    add(booster, mergeGeometries(base), metal, 0, 0.53)
     const leg = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.5, metalness: 0.2 })
     const shell = legShell(r)
     const frame = legFrame()
@@ -319,7 +405,7 @@ export function buildRocket(id: VehicleId): Rocket {
 
     const clean = new THREE.MeshStandardMaterial({ map: white(0), roughness: 0.38, metalness: 0.05 })
     add(upper, tube(r, 11.5), clean, 0, L + 5.75)
-    add(upper, bell(1.35, 3.4), nozzle, 0, L + 0.4)
+    addEngines(upper, 'merlinVacuum', [[0, 0]], L - 3)
     add(upper, tube(r, 1.6, 2.6), clean, 0, L + 12.3)
     add(upper, tube(2.6, 6.2), clean, 0, L + 16.2)
     add(upper, lathe(nose(2.6, L + 19.3, 6.8)), clean)
@@ -331,8 +417,8 @@ export function buildRocket(id: VehicleId): Rocket {
   } else {
     const hull = steel(39)
     const top = L - 3.6 // the tank ends here, the open hot-staging truss stands on it
-    add(booster, tube(r, top - 1.9), hull, 0, 1.9 + (top - 1.9) / 2)
-    add(booster, tube(r + 0.06, 0.5), dark, 0, 2.15)
+    add(booster, new THREE.CylinderGeometry(r, r, top - 1.5, 64, 1, true), hull, 0, 1.5 + (top - 1.5) / 2)
+    engineBay(booster, r, 1.5, 1.7, 20)
     add(booster, lathe(nose(r - 0.1, top, 1.5)), metal)
     const struts = Array.from({ length: 36 }, (_, i) => {
       const slant = Math.atan2(0.8, 3.4) * (i % 2 ? 1 : -1)
@@ -366,7 +452,7 @@ export function buildRocket(id: VehicleId): Rocket {
       glowMaterial.color.copy(glowColor).multiplyScalar(power * 4 + 0.02)
       layout.forEach(([x, z], i) => {
         const k = i < s.engines && power > 0.02 ? 1 : 0.0001
-        glows.setMatrixAt(i, at.makeScale(k, k, k).setPosition(x, 0.06, z))
+        glows.setMatrixAt(i, at.makeScale(k, k, k).setPosition(x, (id === 'ship' ? SHIP_EXIT : 0) + 0.06, z))
       })
       glows.instanceMatrix.needsUpdate = true
 

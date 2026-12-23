@@ -37,7 +37,7 @@ export class Hangar {
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.1
     Object.assign(sun.shadow.camera, { left: -75, right: 75, top: 75, bottom: -75, near: 10, far: 400 })
-    this.scene.add(sun, this.lamp)
+    this.scene.add(sun, this.lamp, new THREE.HemisphereLight(0x30363c, 0xc4d0dc, 0.7)) // light from below, for the engines
 
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enabled = false

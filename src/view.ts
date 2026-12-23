@@ -24,6 +24,7 @@ export class View {
   private camera = new THREE.PerspectiveCamera(40, 1, 1, 120_000)
   private composer: EffectComposer
   private pass = new RenderPass(this.scene, this.camera)
+  private bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.24, 0.5, 1.3)
   private noise = noiseTexture()
   private sky = new Sky(this.noise)
   private sun = new THREE.DirectionalLight(0xfff0dc, 3.4)
@@ -62,7 +63,7 @@ export class View {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
     this.composer = new EffectComposer(this.renderer, target)
     this.composer.addPass(this.pass)
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.24, 0.5, 1.3))
+    this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
     this.resize()
     addEventListener('resize', () => this.resize())
@@ -77,9 +78,11 @@ export class View {
     hangar.update(dt)
     this.pass.scene = hangar.scene
     this.pass.camera = hangar.camera
+    this.bloom.enabled = false // no fire here, it would only smear the sun's reflection
     this.composer.render(dt)
     this.pass.scene = this.scene
     this.pass.camera = this.camera
+    this.bloom.enabled = true
   }
 
   /** What the metal reflects: sky above, bright horizon, ground below. */
