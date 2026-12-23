@@ -407,7 +407,8 @@ export class Smoke {
           float c = cos(vLook.w), s = sin(vLook.w);
           vec2 q = mat2(c, -s, s, c) * vUv;
           vec4 n = texture2D(uNoise, q * 0.19 + vLook.w * 0.37);
-          float a = smoothstep(1.0, 0.25, r + (n.r - 0.5) * 0.9) * vLook.x * smoothstep(0.0, 0.4, vHeight);
+          float a = smoothstep(1.0, 0.25, r + (n.r - 0.5) * 0.9) * smoothstep(1.0, 0.6, r) * vLook.x * smoothstep(0.0, 0.4, vHeight);
+          if (a < 0.004) discard; // too thin to see
           vec3 normal = normalize(vec3(vUv + (n.gb - 0.5) * 0.9, sqrt(max(0.0, 1.0 - r * r)) + 0.15));
           float light = 0.5 + 0.5 * dot(normal, uSunV);
           vec3 smoke = vLook.z * mix(vec3(0.34, 0.38, 0.46), vec3(1.05, 0.98, 0.88), light);

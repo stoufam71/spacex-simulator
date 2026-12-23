@@ -438,7 +438,7 @@ export class View {
     const random = (k: number) => (Math.random() - 0.5) * k
     const big = s.id === 'falcon' ? 1 : 1.7
     const nx = baseX(s), down = Math.cos(s.tilt)
-    this.emit += Math.min(dt, 0.05) * power * 95
+    this.emit += Math.min(dt, 0.05) * power * 48 // few and dense: every layer of smoke costs a full redraw of what it covers
     while (this.emit > 1) {
       this.emit--
       const reach = 30 + 26 * spread
@@ -452,7 +452,7 @@ export class View {
           x: nx - Math.sin(s.tilt) * by + Math.cos(a) * spread * 3, z: Math.sin(a) * spread * 3, y: 2,
           vx: Math.cos(a) * push, vz: Math.sin(a) * push * 0.8, vy: pad ? 3 + Math.random() * 11 : Math.random() * 2,
           size: (pad ? 5 : 2.5) * big, grow: (pad ? 9 : 3) * big, life: pad ? 7 + Math.random() * 5 : 1.6 + Math.random() * 1.4,
-          alpha: pad ? 0.62 : 0.2, shade: pad ? 0.95 : 0.78, heat: Math.random() < 0.3 ? (pad ? 0.7 : 0.35) : 0.1,
+          alpha: pad ? 0.84 : 0.35, shade: pad ? 0.95 : 0.78, heat: Math.random() < 0.3 ? (pad ? 0.7 : 0.35) : 0.1,
         })
       }
       const clear = s.phase === 'landing' ? THREE.MathUtils.smoothstep(s.y, 250, 1500) : 1 // no trail near the ground: the rocket would sink into it
@@ -463,7 +463,7 @@ export class View {
           x: nx - Math.sin(s.tilt) * length - s.vx * back + random(spread), y: by - down * length - s.vy * back, z: random(spread),
           vx: s.vx * 0.12 + random(6), vy: s.vy * 0.12 - 12, vz: random(6),
           size: spread * 1.5, grow: 4 * big + s.y / 2500, life: 5 + Math.random() * 4,
-          alpha: 0.2 * Math.exp(-s.y / 16_000) * (s.id === 'falcon' ? 1 : 0.8), shade: s.id === 'falcon' ? 0.72 : 0.95, heat: 0.25,
+          alpha: 0.36 * Math.exp(-s.y / 16_000) * (s.id === 'falcon' ? 1 : 0.8), shade: s.id === 'falcon' ? 0.72 : 0.95, heat: 0.25,
         })
       }
     }
