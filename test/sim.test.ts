@@ -145,3 +145,18 @@ test('thrusters fire toward the commanded turn, and only on the way home', () =>
   step(up, { steer: 1, throttle: 0, engine: false })
   assert.equal(up.rcs, 0)
 })
+
+for (const [id, part] of [['starship', 'final'], ['ship', 'return']] as const)
+  test(`${id} ${part}: autopilot holds a steady throttle over the arms`, () => {
+    const s = fly(startOf(id, part, true), (s) => s.hovering)
+    let presses = 0
+    let last = 0
+    for (let i = 0; !s.result && i < 200_000; i++) {
+      const input = pilot(s)
+      if (input.throttle !== last) presses++
+      last = input.throttle
+      step(s, input)
+    }
+    assert.ok(s.result?.ok, s.result?.reason)
+    assert.ok(presses < 10, `${presses} throttle changes`)
+  })

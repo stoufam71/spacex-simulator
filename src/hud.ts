@@ -1,6 +1,6 @@
 import { guide } from './guidance.ts'
 import { engineLayout } from './rockets.ts'
-import { baseY, missLimit, returning, speed, timeWarp, type State } from './sim.ts'
+import { baseY, missLimit, returning, speed, type State } from './sim.ts'
 import { VEHICLES } from './vehicles.ts'
 
 export const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T
@@ -44,7 +44,7 @@ export function resetHud(s: State) {
 }
 
 /** Returns true while the cue asks for a key press. */
-export function updateHud(s: State, camera: string, speedUp: number): boolean {
+export function updateHud(s: State, camera: string, speedUp: number, warp: number): boolean {
   const v = VEHICLES[s.id]
   const g = guide(s)
   const height = baseY(s) - (returning(s) ? v.target.y : v.launchBase)
@@ -52,8 +52,7 @@ export function updateHud(s: State, camera: string, speedUp: number): boolean {
 
   text('phase', s.id === 'ship' && s.phase === 'descent' ? (s.y > 20_000 ? 'Re-entry' : 'Belly flop') : PHASES[s.phase])
   text('clock', `T+${Math.floor(s.t / 60)}:${String(Math.floor(s.t % 60)).padStart(2, '0')}`)
-  const warp = timeWarp(s) * speedUp
-  text('warp', warp > 1 ? `${warp}x speed` : '')
+  text('warp', warp * speedUp > 1 ? `${warp * speedUp}x speed` : '')
   text('camera', camera)
   text('speed-up', `${speedUp}x`)
   text('cue', s.result ? '' : g.cue)

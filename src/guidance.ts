@@ -10,7 +10,7 @@ export interface Guide {
   tilt: number
   throttle: number
   engine: boolean // engines should be running
-  sink: number // wanted vertical speed for the hover, m/s
+  lined: boolean // over the arms and still enough to come down
   cue: string
   urgent: boolean // the cue asks for a key press now
 }
@@ -21,7 +21,7 @@ const FLIP_HEIGHT = 850 // metres above the arms where the ship lights its engin
 
 export function guide(s: State): Guide {
   const v = VEHICLES[s.id]
-  const g: Guide = { tilt: 0, throttle: 1, engine: s.on, sink: 0, cue: '', urgent: false }
+  const g: Guide = { tilt: 0, throttle: 1, engine: s.on, lined: false, cue: '', urgent: false }
   const press = (engine: boolean, cue: string) => {
     g.engine = engine
     g.cue = cue
@@ -128,8 +128,9 @@ export function guide(s: State): Guide {
     return g
   }
   const lined = Math.abs(s.assisted ? s.x - v.target.x : dx) < (s.assisted ? 4 : 2.5) && Math.abs(s.vx) < 1
-  g.sink = -clamp((height - (lined ? 0 : 22)) * 0.22, lined ? 2.2 : -3, 30)
-  g.throttle = clamp((grav + 1.3 * (g.sink - s.vy)) / max, v.minThrottle, 1)
+  g.lined = lined
+  const rise = -clamp((height - (lined ? 0 : 22)) * 0.22, lined ? 2.2 : -3, 30)
+  g.throttle = clamp((grav + 1.3 * (rise - s.vy)) / max, v.minThrottle, 1)
   g.tilt = lean(-0.06 * dx - 0.5 * s.vx, (s.id === 'ship' ? 12 : 7) * deg)
   g.cue = !s.assisted ? (lined ? 'Lined up. Ease down onto the arms' : 'Hover and line up with the arms')
     : lined ? 'Lined up. Hold S to lower onto the arms'
@@ -153,7 +154,7 @@ export function pilot(s: State): Input {
   const brake = s.assisted ? s.spin * 0.25 : (s.spin * Math.abs(s.spin)) / (2 * Math.min(0.2, authority(s))) + s.spin * 0.12
   const off = error - brake
   const throttle = s.hovering
-    ? (Math.abs(g.sink - s.vy) < 0.4 && Math.abs(g.sink) < 1 ? 0 : g.sink < s.vy - 0.2 ? -1 : g.sink > 1 ? 1 : 0)
+    ? (g.lined ? -1 : 0) // the hover hold does the rest
     : Math.abs(g.throttle - s.throttle) > 0.025 ? Math.sign(g.throttle - s.throttle) : 0
   let steer = Math.abs(off) > 0.5 * deg ? Math.sign(off) : 0
   if (gliding(s)) {

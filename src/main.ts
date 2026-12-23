@@ -122,11 +122,12 @@ function frame(now: number) {
   const dt = Math.max(0, (now - last) / 1000)
   last = now
   let passed = 0
+  const warp = () => auto ? 1 : timeWarp(state) // autopilot keeps to the chosen speed
   if (playing && !paused.open && !state.result) {
     const separated = state.upper !== null
     // Faster means more ordinary frames, not longer ones, so flight and autopilot behave the same at any speed.
     for (let n = 0; n < Number(speeds.value) && !state.result; n++) {
-      const time = Math.min(dt, 0.05) * timeWarp(state) // a long stall slows the game instead of skipping it
+      const time = Math.min(dt, 0.05) * warp() // a long stall slows the game instead of skipping it
       const steps = Math.ceil(time / DT)
       const input = readInput()
       engineKey = false
@@ -145,7 +146,7 @@ function frame(now: number) {
     }
   }
   if (playing) {
-    const urgent = updateHud(state, CAMERAS[camera], Number(speeds.value)) && !state.result
+    const urgent = updateHud(state, CAMERAS[camera], Number(speeds.value), warp()) && !state.result
     if (urgent && !wasUrgent) { sound.tone(880); sound.tone(1175, 0.12) }
     wasUrgent = urgent
   }
