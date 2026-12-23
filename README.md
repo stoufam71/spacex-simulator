@@ -11,6 +11,8 @@ A 3D rocket game for the browser. Launch a Falcon 9 (Block 5) or a Super Heavy +
 | ![Super Heavy and Starship lifting off](docs/liftoff.jpg) | ![Falcon 9 landing on its legs](docs/landing.jpg) |
 | ![Super Heavy coming down between the tower arms](docs/catch.jpg) | ![Starship glowing during re-entry](docs/reentry.jpg) |
 
+![Starship standing upright in orbit while Starlink satellites leave through its door](docs/satellites.jpg)
+
 Fan-made. Not affiliated with SpaceX.
 
 ## Run it
