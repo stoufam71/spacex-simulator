@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { Debris, Jets, Plume, Smoke } from './effects.ts'
+import { Debris, Jets, Plasma, Plume, Smoke } from './effects.ts'
 import { buildRocket, engineLayout, type Rocket } from './rockets.ts'
 import { airDensity, baseX, baseY, returning, speed, type State } from './sim.ts'
 import { buildSite, type Site } from './sites.ts'
@@ -29,7 +29,7 @@ export class View {
   private fire = new THREE.PointLight(0xffa050, 0, 900, 1) // slower falloff than real light: the flame is long, not a point
   private smoke = new Smoke(this.noise)
   private debris = new Debris()
-  private models = new Map<VehicleId, { rocket: Rocket; site: Site; plume: Plume; upperPlume: Plume; jets: Jets; heat: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> }>()
+  private models = new Map<VehicleId, { rocket: Rocket; site: Site; plume: Plume; upperPlume: Plume; jets: Jets; plasma: Plasma; heat: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> }>()
   private flash = 0
   private shake = 0
   private time = 0
@@ -129,25 +129,24 @@ export class View {
       rocket.upper.add(upperPlume.group)
       const v = VEHICLES[id]
       const ship = id === 'ship'
-      const glow = [[1.12, -1], [1.18, 1], [1.18, 38], [1.02, 44], [0.66, 49.5], [0.1, 53.5]].map(([k, y]) => new THREE.Vector2(v.radius * k, y))
       const heat = new THREE.Mesh(
-        ship ? new THREE.LatheGeometry(glow, 40, 0, Math.PI) // belly side only
-        : new THREE.CylinderGeometry(v.radius * 1.35, v.radius * 1.15, v.length * 0.6, 40, 12, true).translate(0, v.length * 0.3 - 1.5, 0),
+        new THREE.CylinderGeometry(v.radius * 1.35, v.radius * 1.15, v.length * 0.6, 40, 12, true).translate(0, v.length * 0.3 - 1.5, 0),
         new THREE.ShaderMaterial({
-          uniforms: { uHeat: { value: 0 }, uTime: { value: 0 }, uNoise: { value: this.noise }, uBelly: { value: ship ? 1 : 0 } },
+          uniforms: { uHeat: { value: 0 }, uTime: { value: 0 }, uNoise: { value: this.noise } },
           vertexShader: `varying vec3 vN, vV; varying vec2 vUv; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0);
             vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
-          fragmentShader: `varying vec3 vN, vV; varying vec2 vUv; uniform float uHeat, uTime, uBelly; uniform sampler2D uNoise; void main() {
+          fragmentShader: `varying vec3 vN, vV; varying vec2 vUv; uniform float uHeat, uTime; uniform sampler2D uNoise; void main() {
             float n = texture2D(uNoise, vec2(vUv.x * 2.0, vUv.y * 0.7 - uTime * 2.2)).r;
-            float a = mix(pow(max(1.0 - vUv.y, 0.0), 2.2), 1.3 * pow(max(sin(3.1416 * vUv.x), 0.0), 1.4), uBelly) * (0.35 + n) * (1.0 - 0.5 * abs(dot(normalize(vN), normalize(vV))));
+            float a = pow(max(1.0 - vUv.y, 0.0), 2.2) * (0.35 + n) * (1.0 - 0.5 * abs(dot(normalize(vN), normalize(vV))));
             gl_FragColor = vec4(vec3(2.6, 0.7, 0.22) * a * uHeat, 1.0); }`,
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         }))
       heat.renderOrder = 21
       rocket.booster.add(heat)
-      const jets = new Jets(this.noise, v.radius, falcon ? 11 : 20, ship ? [[40, 1], [4, -1]] : [[v.length - (falcon ? 6.5 : 3.5), 1]])
-      rocket.booster.add(jets.group)
-      m = { rocket, site: buildSite(id === 'ship' ? 'starship' : id), plume, upperPlume, jets, heat }
+      const jets = new Jets(this.noise, v.radius, falcon ? 11 : 20, ship ? [[40, 1], [4, -1]] : [[v.length - (falcon ? 6.5 : 5), 1]])
+      const plasma = new Plasma(this.noise, v.radius)
+      rocket.booster.add(jets.group, plasma.mesh)
+      m = { rocket, site: buildSite(id === 'ship' ? 'starship' : id), plume, upperPlume, jets, plasma, heat }
       this.models.set(id, m)
       this.scene.add(rocket.booster, rocket.upper, m.site.group)
     }
@@ -190,7 +189,7 @@ export class View {
     m.upperPlume.update(this.time, upperPower, m.rocket.upperNozzle.r, 34, s.upper?.y ?? s.y)
     m.jets.update(this.time, simDt > 0 ? dt : 0, s.result ? 0 : s.rcs)
     const heat = airDensity(s.y) * speed(s) ** 3
-    m.heat.material.uniforms.uHeat.value = s.id === 'ship' ? 1.5 * THREE.MathUtils.smoothstep(heat, 2e6, 4.5e7) : s.upper ? 1.1 * THREE.MathUtils.smoothstep(heat, 1.5e7, 2.8e8) : 0
+    m.heat.material.uniforms.uHeat.value = s.upper ? 1.1 * THREE.MathUtils.smoothstep(heat, 1.5e7, 2.8e8) : 0
     m.heat.material.uniforms.uTime.value = this.time % 100
     m.heat.visible = m.heat.material.uniforms.uHeat.value > 0.01
 
@@ -226,6 +225,10 @@ export class View {
     this.aim(s, m.rocket, dt, mode, power)
     this.sky.update(this.camera, this.time)
     this.camera.updateMatrixWorld()
+    const sin = Math.sin(s.tilt), cos = Math.cos(s.tilt), sp = Math.max(speed(s), 1)
+    m.rocket.booster.updateMatrixWorld()
+    m.plasma.update(this.time, s.id === 'ship' ? THREE.MathUtils.smoothstep(heat, 1e6, 4.5e7) : 0, THREE.MathUtils.smoothstep(s.y, 34_000, 58_000),
+      (s.vy * sin - s.vx * cos) / sp, (-s.vx * sin - s.vy * cos) / sp, this.camera)
     this.smoke.update(moving ? (simDt > 0 ? simDt : dt) : 0, this.camera)
     this.debris.update(moving ? dt : 0)
     this.composer.render(dt)

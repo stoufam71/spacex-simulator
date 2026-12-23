@@ -123,7 +123,7 @@ export function guide(s: State): Guide {
   if (s.engines === v.engines.landing) {
     g.throttle = brakeThrottle(s)
     const left = clamp((2 * (height - 100)) / (sink + 40), 3, 30)
-    g.tilt = safe(lean((-6 * (dx - 30)) / left ** 2 - (4 * s.vx) / left, (s.id === 'ship' ? 24 : 14) * deg)) // the hover covers the last 30 m
+    g.tilt = safe(lean((-6 * (dx - 45)) / left ** 2 - (4 * s.vx) / left, (s.id === 'ship' ? 24 : 14) * deg)) // the hover covers the last 45 m
     g.cue = Math.abs(s.tilt) > 0.6 ? 'Flip upright' : 'Slow down for the tower'
     return g
   }

@@ -147,6 +147,107 @@ interface Puff {
 
 const MAX = 1500
 
+/** The air a returning Starship heats until it glows: a hot layer just off the belly that wraps around the sides and trails downwind. */
+export class Plasma {
+  readonly mesh: THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial>
+
+  constructor(noise: THREE.Texture, radius: number) {
+    const low = new THREE.Vector3(-34, -30, -11), high = new THREE.Vector3(9, 74, 11)
+    const size = high.clone().sub(low), middle = high.clone().add(low).multiplyScalar(0.5)
+    this.mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z).translate(middle.x, middle.y, middle.z), new THREE.ShaderMaterial({
+      uniforms: {
+        uHeat: { value: 0 }, uTime: { value: 0 }, uThin: { value: 0 }, uWind: { value: new THREE.Vector2(-1, 0) },
+        uEye: { value: new THREE.Vector3() }, uLow: { value: low }, uHigh: { value: high }, uRadius: { value: radius }, uNoise: { value: noise },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vP;
+        void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      // Steps along each line of sight and adds up the glow it passes through, stopping at the hull.
+      fragmentShader: /* glsl */ `
+        uniform float uHeat, uTime, uThin, uRadius;
+        uniform vec2 uWind;
+        uniform vec3 uEye, uLow, uHigh;
+        uniform sampler2D uNoise;
+        varying vec3 vP;
+        const float STEPS = 36.0;
+        float hull(float y) {
+          float k = clamp((y - 38.0) / 14.0, 0.0, 1.0);
+          return uRadius * pow(1.0 - k * k, 0.62);
+        }
+        void main() {
+          vec3 ray = normalize(vP - uEye) + 1e-6;
+          // Measure from where the line of sight enters the box: the camera can be 40 km away, too far for exact numbers
+          vec3 back = max((vP - uLow) / ray, (vP - uHigh) / ray);
+          float eye = distance(vP, uEye);
+          float to = min(min(back.x, min(back.y, back.z)), eye);
+          vec3 start = vP - ray * to;
+          float before = eye - to;
+          // End at the hull where the line of sight meets it, so the steps stay short in front of the belly
+          float qa = max(dot(ray.xz, ray.xz), 1e-5), qb = dot(start.xz, ray.xz), r = uRadius;
+          for (int k = 0; k < 4; k++) {
+            float root = qb * qb - qa * (dot(start.xz, start.xz) - r * r);
+            if (root < 0.0) break;
+            float hit = (-qb - sqrt(root)) / qa, y = start.y + ray.y * hit;
+            if (hit < 0.0 || y < 0.0 || y > 52.0) break;
+            if (k == 3) to = min(to, hit);
+            r = hull(y);
+          }
+          float stride = to / STEPS;
+          float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          vec3 glow = vec3(0.0);
+          for (float i = 0.0; i < STEPS; i++) {
+            float away = (i + jitter) * stride;
+            vec3 p = start + ray * away;
+            float across = length(p.xz);
+            float off = across - hull(p.y);
+            if (off < 0.0 && p.y > 0.0 && p.y < 52.0) break;
+
+            float down = p.x / uWind.x;           // how far downwind of the ship's middle
+            float root = p.y - uWind.y * down;    // where along the ship this air came past
+            float body = smoothstep(-2.5, 1.5, root) * smoothstep(54.0, 49.0, root);
+            float wave = 0.02 * sin(down * 0.35 - uTime * 7.0);
+            float streak = texture2D(uNoise, vec2(root * 0.055, down * 0.012 - uTime * 0.9)).r;
+            float strand = texture2D(uNoise, vec2(root * 0.16 + wave, down * 0.009 - uTime * 1.3)).r;
+            float wisp = texture2D(uNoise, vec2(root * 0.017 + 0.3, down * 0.022 - uTime * 0.55)).g;
+
+            // Shock layer in front of the belly, thickest where the air hits head-on
+            float facing = p.x / max(across, 0.01);
+            float ends = smoothstep(-1.5, 0.5, p.y) * smoothstep(53.5, 51.0, p.y);
+            float sheet = (off - 0.75 - 0.35 * wisp) / 0.6;
+            float front = exp(-sheet * sheet) * smoothstep(-0.25, 0.75, facing) * ends * (0.65 + 0.7 * streak);
+
+            // Two glowing sheets that leave the sides and spread and fade downwind
+            float width = 0.55 + 0.07 * max(down, 0.0);
+            float side = (abs(p.z) - hull(root) - 0.45 - 0.03 * down - (wisp - 0.5) * 0.12 * max(down, 0.0)) / width;
+            float trail = exp(-side * side) * body * smoothstep(3.0, 22.0, before + away) * smoothstep(-2.0, 2.5, down) * exp(-max(down, 0.0) / mix(6.0, 12.0, uHeat))
+              * (0.12 + 1.5 * smoothstep(0.42, 0.72, 0.5 * strand + 0.3 * streak + 0.2 * wisp));
+
+            // Orange-white at the belly, pink and violet where the air is thinner or has cooled
+            vec3 hot = mix(vec3(1.0, 0.27, 0.05), vec3(1.0, 0.2, 0.36), uThin);
+            vec3 cool = mix(vec3(1.0, 0.3, 0.16), vec3(0.75, 0.2, 0.85), clamp(uThin * 0.8 + down * 0.06, 0.0, 1.0));
+            glow += (hot * front * 0.4 + vec3(0.5, 0.36, 0.24) * front * front * uHeat * 0.16 + cool * trail * 0.28) * stride;
+          }
+          glow *= uHeat;
+          gl_FragColor = vec4(glow, 1.0 - exp(-0.55 * max(glow.r, glow.b))); // covers a little of what is behind, or bright clouds wash the colour out
+        }`,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide,
+    }))
+    this.mesh.renderOrder = 21
+    this.mesh.visible = false
+  }
+
+  /** heat 0 to 1. windX, windY: where the air blows, in the ship's own axes. */
+  update(time: number, heat: number, thin: number, windX: number, windY: number, camera: THREE.Camera) {
+    this.mesh.visible = heat > 0.01
+    const u = this.mesh.material.uniforms
+    u.uTime.value = time % 100
+    u.uHeat.value = heat
+    u.uThin.value = thin
+    u.uWind.value.set(Math.min(windX, -0.35), windY)
+    if (this.mesh.visible) this.mesh.worldToLocal(u.uEye.value.copy(camera.position))
+  }
+}
+
 /** Camera-facing smoke puffs, shaded as if they were round. Hot ones glow. */
 export class Smoke {
   readonly mesh: THREE.Mesh

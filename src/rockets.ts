@@ -211,8 +211,20 @@ function buildShip(group: THREE.Group, r: number, L: number): Flap[] {
   }
   for (const side of [-1, 1]) {
     const aft = add(group, flap(4.2, 12, 0.62), tiles, 0.6, L + 1.5, side * (r - 0.2))
-    const fore = add(group, flap(3, 7.5, 0.5), tiles, 0.9, S + 1.5, side * (r - 0.75))
+    const shoulder = new THREE.Group() // forward flaps sit toward the side away from the heat, 140 degrees apart
+    shoulder.rotation.y = -side * 0.35
+    group.add(shoulder)
+    const fore = add(shoulder, flap(2.7, 7.5, 0.42), tiles, 0, S + 1.5, side * (r - 0.75))
     flaps.push({ mesh: aft, side, end: 1 }, { mesh: fore, side, end: -1 })
+  }
+  // Docking drogues for refuelling in orbit, on the side away from the heat
+  for (const y of [9, 34]) for (const a of [-0.45, 0.45]) {
+    const port = new THREE.Group()
+    port.position.set(-Math.cos(a) * r, L + y, Math.sin(a) * r)
+    port.rotation.set(0, a, Math.PI / 2)
+    add(port, tube(0.75, 0.36, 0.62, 32), metal)
+    add(port, tube(0.42, 0.06, 0.42, 32), dark, 0, 0.17)
+    group.add(port)
   }
   return flaps
 }
@@ -253,17 +265,18 @@ export function buildRocket(id: VehicleId): Rocket {
     return pivot
   }
 
-  const finY = small ? L - 4 : L - 6.5
-  const fin = small ? gridFin(1.7, 2, 5, 0.2) : gridFin(5.4, 6.2, 6, 0.7)
+  const finY = small ? L - 4 : L - 11
+  const fin = small ? gridFin(1.7, 2, 5, 0.2) : gridFin(6.6, 7.6, 6, 0.7)
   fin.rotateY(Math.PI / 2)
-  for (let i = 0; i < (id === 'ship' ? 0 : 4); i++) {
-    const angle = small ? Math.PI / 4 + (i * Math.PI) / 2 : [0.55, Math.PI - 0.55, Math.PI + 0.55, -0.55][i]
+  const finAngles = id === 'ship' ? [] : small ? [1, 3, 5, 7].map((k) => (k * Math.PI) / 4) : [Math.PI / 2, 0, -Math.PI / 2]
+  for (const angle of finAngles) {
     const pivot = mount(angle, finY, r + 0.15)
     add(pivot, box(0.5 * er * 3, 0.5 * er * 2, er * 3), dark)
     const hinge = new THREE.Group()
     add(hinge, fin, small ? metal : dark, 0.1, 0.2, 0)
     pivot.add(hinge)
     fins.push(hinge)
+    if (!small && angle) add(pivot, box(1.4, 0.4, 1.6), metal, 1, -0.6) // hardpoint: the arms take the weight here
   }
 
   if (small) {
@@ -317,15 +330,17 @@ export function buildRocket(id: VehicleId): Rocket {
     for (const side of [-1, 1]) add(booster, tube(0.3, 1.6, 0.3, 16).rotateX(Math.PI / 2), metal, 0, 38, side * (r + 0.6))
   } else {
     const hull = steel(39)
-    add(booster, tube(r, L - 3.5), hull, 0, 1.4 + (L - 3.5) / 2)
-    add(booster, tube(r + 0.12, 2.2), dark, 0, 1.7)
-    add(booster, tube(r - 0.25, 2.2), dark, 0, L - 1.1)
-    const vents = Array.from({ length: 36 }, (_, i) => box(0.35, 1.8, 0.3).translate(r - 0.1, 0, 0).rotateY((i / 36) * Math.PI * 2))
-    add(booster, mergeGeometries(vents), metal, 0, L - 1.1)
-    for (const y of [L - 0.15, L - 2.1]) add(booster, tube(r + 0.05, 0.3), metal, 0, y)
+    const top = L - 3.6 // the tank ends here, the open hot-staging truss stands on it
+    add(booster, tube(r, top - 1.9), hull, 0, 1.9 + (top - 1.9) / 2)
+    add(booster, tube(r + 0.06, 0.5), dark, 0, 2.15)
+    add(booster, lathe(nose(r - 0.1, top, 1.5)), metal)
+    const struts = Array.from({ length: 36 }, (_, i) => {
+      const slant = Math.atan2(0.8, 3.4) * (i % 2 ? 1 : -1)
+      return tube(0.13, Math.hypot(0.8, 3.4), 0.13, 10).rotateX(slant).translate(r - 0.2, 0, 0).rotateY(((i + 0.5) / 36) * Math.PI * 2)
+    })
+    add(booster, mergeGeometries(struts), metal, 0, L - 1.8)
+    for (const y of [L - 0.15, top + 0.1]) add(booster, new THREE.TorusGeometry(r - 0.15, 0.17, 10, 72).rotateX(Math.PI / 2), metal, 0, y)
     for (const a of [0.9, Math.PI - 0.9, Math.PI + 0.9, -0.9]) add(mount(a, 14, r), box(1.1, 24, 1.7), hull)
-    // Catch pins: the arms take the weight here, on the sides that face the arms.
-    for (const side of [-1, 1]) add(booster, tube(0.3, 1.6, 0.3, 16).rotateX(Math.PI / 2), metal, 0, L - 9, side * (r + 0.6))
 
     flaps = buildShip(upper, r, L)
   }

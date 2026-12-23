@@ -95,12 +95,13 @@ addEventListener('keydown', (e) => {
   if (!playing) return
   if (e.code === 'KeyP' && !e.repeat) return paused.open ? paused.close() : pause()
   if (e.code === 'KeyR' && !e.repeat) return play()
-  if (paused.open || state.result) return
+  if (paused.open) return
+  if (e.code === 'KeyC' && !e.repeat) camera = (camera + 1) % CAMERAS.length // also after the flight ends
+  if (state.result) return
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
   if (e.repeat) return
   if (e.code === 'Space') engineKey = true
   if (e.code === 'KeyF') speeds.value = speeds.value === '8' ? '1' : String(Number(speeds.value) * 2)
-  if (e.code === 'KeyC') camera = (camera + 1) % CAMERAS.length
   held.add(e.code)
 })
 addEventListener('keyup', (e) => held.delete(e.code))

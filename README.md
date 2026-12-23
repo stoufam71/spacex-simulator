@@ -1,6 +1,6 @@
 # Booster Home
 
-A 3D rocket game for the browser. Launch a Falcon 9 or a Super Heavy + Starship, separate the stages, turn the booster around and bring it home: on its legs for Falcon 9, or into the tower's arms for Super Heavy.
+A 3D rocket game for the browser. Launch a Falcon 9 (Block 5) or a Super Heavy + Starship (V3), separate the stages, turn the booster around and bring it home: on its legs for Falcon 9, or into the tower's arms for Super Heavy.
 
 **[Play it in your browser](https://stoufam71.github.io/spacex-simulator/)**
 
@@ -43,7 +43,7 @@ Every push to `main` runs the tests and publishes the game to GitHub Pages (`.gi
 | `A` / `D` or `←` / `→` | Tilt left / right |
 | `Space` | Launch, separate the stages, engines on / off |
 | `F` | Game speed: 1x, 2x, 4x, 8x |
-| `C` | Camera: Chase, Ground, Onboard |
+| `C` | Camera: Chase, Ground, Onboard. Also works after the flight ends |
 | `P` | Pause |
 | `R` | Retry |
 | `M` | Mute |

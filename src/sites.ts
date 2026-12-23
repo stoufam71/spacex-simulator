@@ -173,7 +173,7 @@ export function buildSite(id: VehicleId): Site {
     mesh(group, [box(3.4, 146, 3.4, TOWER_X - 2, 73, 0), box(13, 1, 13, TOWER_X, 146, 0), tube(0.3, 14, TOWER_X, 153, 0)], steel)
     beacon(TOWER_X, 160.5, 0)
 
-    const armY = v.target.y + v.length - 9.6
+    const armY = v.target.y + v.length - 12.1
     release = buildStarshipPad(group, armY)
     mesh(group, [box(3, 13, 15, TOWER_X + 6.5, armY - 4, 0), box(15, 9, 3, TOWER_X, armY - 4, 7.4), box(15, 9, 3, TOWER_X, armY - 4, -7.4)], steel)
     arms = [-1, 1].map((side) => {
