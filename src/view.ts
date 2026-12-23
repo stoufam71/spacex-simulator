@@ -5,6 +5,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { Debris, Jets, Plasma, Plume, Smoke } from './effects.ts'
+import type { Hangar } from './hangar.ts'
 import { buildRocket, engineLayout, type Rocket } from './rockets.ts'
 import { airDensity, baseX, baseY, returning, speed, type State } from './sim.ts'
 import { buildSite, type Site } from './sites.ts'
@@ -22,6 +23,7 @@ export class View {
   private scene = new THREE.Scene()
   private camera = new THREE.PerspectiveCamera(40, 1, 1, 120_000)
   private composer: EffectComposer
+  private pass = new RenderPass(this.scene, this.camera)
   private noise = noiseTexture()
   private sky = new Sky(this.noise)
   private sun = new THREE.DirectionalLight(0xfff0dc, 3.4)
@@ -59,7 +61,7 @@ export class View {
 
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
     this.composer = new EffectComposer(this.renderer, target)
-    this.composer.addPass(new RenderPass(this.scene, this.camera))
+    this.composer.addPass(this.pass)
     this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.24, 0.5, 1.3))
     this.composer.addPass(new OutputPass())
     this.resize()
@@ -67,6 +69,18 @@ export class View {
   }
 
   get resolution() { return this.scale }
+  get reflections() { return this.scene.environment }
+
+  /** Draws the rocket viewer instead of the flight. */
+  renderHangar(hangar: Hangar, dt: number) {
+    this.adapt(dt)
+    hangar.update(dt)
+    this.pass.scene = hangar.scene
+    this.pass.camera = hangar.camera
+    this.composer.render(dt)
+    this.pass.scene = this.scene
+    this.pass.camera = this.camera
+  }
 
   /** What the metal reflects: sky above, bright horizon, ground below. */
   private environment() {

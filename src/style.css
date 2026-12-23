@@ -26,8 +26,8 @@ button.go kbd { border-color: rgba(26, 15, 4, .4); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 /* Menu */
-#menu { position: fixed; inset: 0 0 0 auto; width: min(480px, 100%); overflow: auto; display: flex; background: linear-gradient(90deg, transparent, rgba(9, 15, 21, .82) 18%); }
-#setup { margin: auto; padding: 24px 40px 24px 64px; width: 100%; display: grid; gap: 16px; }
+#menu, #hangar { position: fixed; inset: 0 0 0 auto; width: min(480px, 100%); overflow: auto; display: flex; background: linear-gradient(90deg, transparent, rgba(9, 15, 21, .82) 18%); }
+#setup, #models { margin: auto; padding: 24px 40px 24px 64px; width: 100%; display: grid; gap: 16px; }
 h1 { font-size: 46px; line-height: 1; letter-spacing: -.02em; }
 .lead { color: var(--dim); font-size: 17px; margin-top: -8px; }
 fieldset { border: 0; padding: 0; min-width: 0; display: grid; gap: 6px; }
@@ -49,6 +49,14 @@ fieldset input:focus-visible + span { outline: 2px solid var(--ink); outline-off
 .controls kbd { margin-left: .5em; }
 .controls kbd + kbd, .controls kbd:first-child { margin-left: 2px; }
 .fine { color: var(--dim); font-size: 13px; }
+
+/* Rocket viewer */
+.looking canvas#view { cursor: grab; }
+.looking canvas#view:active { cursor: grabbing; }
+#about { display: grid; grid-template-columns: auto 1fr; gap: 5px 18px; min-height: 8em; align-content: start; }
+#about dt { color: var(--dim); }
+#about dd { margin: 0; }
+#models .row { margin-top: 0; }
 
 /* Flight display */
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, .55); }
@@ -126,6 +134,10 @@ h2 { font-size: 28px; line-height: 1.15; }
   .bottom { grid-template-columns: 1fr 1fr; }
   #setup { padding-inline: 24px; }
   #menu { background: rgba(9, 15, 21, .8); }
+  #hangar { inset: auto 0 0; width: 100%; max-height: 50%; background: rgba(9, 15, 21, .8); }
+  #models { padding: 14px 24px; gap: 10px; }
+  #models h1, #about { display: none; }
+  #models fieldset { grid-template-columns: 1fr 1fr; }
 }
 @media (max-height: 940px) {
   #setup { gap: 11px; padding-block: 14px; }

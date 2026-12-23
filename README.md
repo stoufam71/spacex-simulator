@@ -50,6 +50,10 @@ Every push to `main` runs the tests and publishes the game to GitHub Pages (`.gi
 
 The message at the top of the screen tells you what to do next.
 
+## Rocket viewer
+
+**Look at the rockets** in the menu shows each model up close: Falcon 9, its booster with the legs out, the full Starship stack, Super Heavy and Starship. Drag to rotate, right-drag or use two fingers to move, scroll or pinch to zoom.
+
 ## Missions
 
 - **Full mission:** liftoff to landing.

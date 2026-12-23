@@ -86,8 +86,26 @@
         <label><input type="radio" name="speed" value="8"><span>8x</span></label>
       </fieldset>
       <button type="submit" class="go">Start flight</button>
+      <button type="button" id="look">Look at the rockets</button>
       <p class="controls"><kbd>W</kbd><kbd>S</kbd> throttle <kbd>A</kbd><kbd>D</kbd> tilt <kbd>Space</kbd> engines <kbd>F</kbd> speed <kbd>C</kbd> camera <kbd>P</kbd> pause <kbd>R</kbd> retry <kbd>M</kbd> mute</p>
       <p class="fine">Fan-made game. Not affiliated with SpaceX.</p>
+    </form>
+  </main>
+
+  <main id="hangar" hidden>
+    <form id="models">
+      <h1>Rockets</h1>
+      <fieldset>
+        <legend>Model</legend>
+        <label><input type="radio" name="model" value="falcon" checked><span>Falcon 9, ready for launch</span></label>
+        <label><input type="radio" name="model" value="falcon-booster"><span>Falcon 9 booster, landing</span></label>
+        <label><input type="radio" name="model" value="starship"><span>Super Heavy + Starship</span></label>
+        <label><input type="radio" name="model" value="super-heavy"><span>Super Heavy</span></label>
+        <label><input type="radio" name="model" value="ship"><span>Starship</span></label>
+      </fieldset>
+      <dl id="about"></dl>
+      <p class="controls">Drag to rotate. Right-drag or two fingers to move. Scroll or pinch to zoom.</p>
+      <div class="row"><button type="button" id="reset-view">Reset view</button><button type="button" id="leave" class="go">Back to menu</button></div>
     </form>
   </main>
 

@@ -1,18 +1,22 @@
 import { Sound } from './audio.ts'
 import { fly, pilot, startOf } from './guidance.ts'
+import { Hangar, MODELS } from './hangar.ts'
 import { $, resetHud, showResult, updateHud } from './hud.ts'
 import { airDensity, DT, dynamicPressure, onPad, step, timeWarp, type Input, type Part, type State } from './sim.ts'
 import type { VehicleId } from './vehicles.ts'
 import { CAMERAS, View } from './view.ts'
 
 const view = new View($<HTMLCanvasElement>('view'))
+const hangar = new Hangar($<HTMLCanvasElement>('view'), $('hangar'), view.reflections)
 const sound = new Sound()
 const setup = $<HTMLFormElement>('setup')
+const models = $<HTMLFormElement>('models')
 const paused = $<HTMLDialogElement>('paused')
 const speeds = setup.elements.namedItem('speed') as RadioNodeList // the menu choice is the only copy of the game speed
 const held = new Set<string>()
 
 let playing = false
+let looking = false // the rocket viewer is open
 let camera = 0
 let engineKey = false
 let wasUrgent = false
@@ -76,6 +80,36 @@ function pause() {
   if (playing && !state.result && !paused.open) paused.showModal()
 }
 
+function showModel() {
+  const name = new FormData(models).get('model') as string
+  $('about').replaceChildren(...MODELS[name].about.flatMap(([term, text]) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd')
+    dt.textContent = term
+    dd.textContent = text
+    return [dt, dd]
+  }))
+  hangar.show(name)
+}
+
+function look(open: boolean) {
+  looking = open
+  $('menu').hidden = open
+  $('hangar').hidden = !open
+  document.body.classList.toggle('looking', open)
+  if (open) {
+    showModel()
+    models.querySelector<HTMLElement>(':checked')!.focus()
+  } else {
+    hangar.hide()
+    $('look').focus()
+  }
+}
+
+$('look').addEventListener('click', () => look(true))
+$('leave').addEventListener('click', () => look(false))
+$('reset-view').addEventListener('click', () => hangar.reset())
+models.addEventListener('change', showModel)
+models.addEventListener('submit', (e) => e.preventDefault())
 setup.addEventListener('submit', (e) => { e.preventDefault(); play() })
 setup.addEventListener('change', preview)
 $('resume').addEventListener('click', () => paused.close())
@@ -92,6 +126,7 @@ addEventListener('keydown', (e) => {
     typed = ''
     return setAuto(!auto)
   }
+  if (looking && e.code === 'Escape') look(false)
   if (!playing) return
   if (e.code === 'KeyP' && !e.repeat) return paused.open ? paused.close() : pause()
   if (e.code === 'KeyR' && !e.repeat) return play()
@@ -152,7 +187,8 @@ function frame(now: number) {
     wasUrgent = urgent
   }
   sound.update(state.power, Math.sqrt(state.engines), airDensity(state.y) / 1.225, dynamicPressure(state), !playing || paused.open || state.result !== null)
-  view.render(state, dt, passed, playing ? CAMERAS[camera] : 'Menu')
+  if (looking) view.renderHangar(hangar, dt)
+  else view.render(state, dt, passed, playing ? CAMERAS[camera] : 'Menu')
 }
 
 preview()
@@ -161,4 +197,4 @@ let last = performance.now()
 requestAnimationFrame(frame)
 
 if (import.meta.env.DEV)
-  Object.assign(window, { game: { view, get state() { return state }, set auto(on: boolean) { setAuto(on) }, set camera(i: number) { camera = i }, skip: (until: (s: State) => boolean) => fly(state, until) } })
+  Object.assign(window, { game: { view, hangar, get state() { return state }, set auto(on: boolean) { setAuto(on) }, set camera(i: number) { camera = i }, skip: (until: (s: State) => boolean) => fly(state, until) } })
