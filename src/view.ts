@@ -28,7 +28,7 @@ export class View {
   private camera = new THREE.PerspectiveCamera(40, 1, 1, 120_000)
   private composer: EffectComposer
   private pass = new RenderPass(this.scene, this.camera)
-  private bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.12, 0.1, 1.3) // small and tight, so the flame doesn't wash over the hull
+  private bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.07, 0.1, 1.3) // small and tight, so the flame doesn't wash over the hull
   private noise = noiseTexture()
   private sky = new Sky(this.noise)
   private sun = new THREE.DirectionalLight(0xfff0dc, 3.4)
@@ -73,12 +73,14 @@ export class View {
     this.scene.add(this.sky.mesh, this.sun, this.sun.target, this.fill, this.fire, this.smoke.mesh, this.debris.mesh, this.satellites.group)
     this.scene.environment = this.environment()
 
-    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 })
     this.composer = new EffectComposer(this.renderer, target)
     this.composer.addPass(this.pass)
     // One overbright pixel would light up the whole screen for a frame once the glow spreads it, so leave those out
     const bright = this.bloom.materialHighPassFilter
     bright.fragmentShader = bright.fragmentShader.replace(/(vec4 texel = [^;]+;)/, '$1\n float sum = texel.r + texel.g + texel.b;\n if (!(sum >= 0.0 && sum < 3000.0)) texel = vec4(0.0);')
+    const size = this.bloom.setSize.bind(this.bloom)
+    this.bloom.setSize = (w, h) => size(w / 2, h / 2) // a blur needs no detail
     this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
     this.resize()
@@ -133,7 +135,7 @@ export class View {
     this.composer.setSize(innerWidth, innerHeight)
   }
 
-  /** Lowers the resolution when frames take too long, raises it when there is room. */
+  /** Lowers the resolution when frames take too long, but not until pixels show, and raises it when there is room. */
   private adapt(dt: number) {
     if (dt > 0.2) return
     this.slow += dt
@@ -141,7 +143,7 @@ export class View {
     const average = this.slow / this.frames
     this.slow = this.frames = 0
     const most = Math.min(devicePixelRatio, 1.5)
-    const next = average > 0.0195 ? Math.max(0.6, this.scale * 0.88) : average < 0.0172 ? Math.min(most, this.scale * 1.05) : this.scale
+    const next = average > 0.0195 ? Math.max(1, this.scale * 0.88) : average < 0.0172 ? Math.min(most, this.scale * 1.05) : this.scale
     if (Math.abs(next - this.scale) > 0.02) {
       this.scale = next
       this.resize()
@@ -253,6 +255,7 @@ export class View {
     this.fire.position.set(bx - Math.sin(s.tilt) * 9, Math.max(by - Math.cos(s.tilt) * 9, 5), 0) // in line with the hull, so it lights the ground and not the rocket's sides
 
     this.aim(s, m.rocket, dt, mode, power)
+    m.site.hide(this.camera.position.y, s.y)
     this.sky.update(this.camera, this.time)
     this.camera.updateMatrixWorld()
     const sin = Math.sin(s.tilt), cos = Math.cos(s.tilt), sp = Math.max(speed(s), 1)

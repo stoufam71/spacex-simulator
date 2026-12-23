@@ -95,14 +95,18 @@ function tankFarm(parent: THREE.Object3D, x: number, z: number, count: number) {
   mesh(parent, fittings, steel)
 }
 
-function scrub(parent: THREE.Object3D, keepClear: (x: number, z: number) => boolean) {
+function scrub(parent: THREE.Object3D, keepClear: (x: number, z: number) => boolean, near: (x: number, z: number) => boolean) {
   const count = 5200
   // A clump of lobes reads as a shrub, a single ball does not.
-  const lobes = Array.from({ length: 6 }, (_, i) =>
-    new THREE.IcosahedronGeometry(0.42 + (i % 3) * 0.1, 1).translate(Math.cos(i * 2.4) * 0.55, 0.15 + (i % 2) * 0.32, Math.sin(i * 2.4) * 0.55))
-  const bushes = new THREE.InstancedMesh(
-    mergeGeometries(lobes), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), count)
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), color = new THREE.Color()
+  const clump = (lobes: number, detail: number) => mergeGeometries(Array.from({ length: lobes }, (_, i) => {
+    const lobe = new THREE.IcosahedronGeometry(0.42 + (i % 3) * 0.1, detail)
+    lobe.setAttribute('normal', lobe.getAttribute('position').clone()) // round shading, however few faces
+    lobe.normalizeNormals()
+    return lobe.translate(Math.cos(i * 2.4) * 0.55, 0.15 + (i % 2) * 0.32, Math.sin(i * 2.4) * 0.55)
+  }))
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 })
+  const close: [THREE.Matrix4, THREE.Color][] = [], distant: typeof close = []
+  const q = new THREE.Quaternion()
   for (let i = 0; i < count; i++) {
     let x = 0, z = 0
     do {
@@ -111,18 +115,28 @@ function scrub(parent: THREE.Object3D, keepClear: (x: number, z: number) => bool
     } while (keepClear(x, z) || Math.abs(z - 95) < 14)
     const size = 0.8 + Math.random() ** 3 * 4
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 7)
-    m.compose(new THREE.Vector3(x, size * 0.1, z), q, new THREE.Vector3(size, size * (0.6 + Math.random() * 0.5), size))
-    bushes.setMatrixAt(i, m)
-    bushes.setColorAt(i, color.setHSL(0.2 + Math.random() * 0.08, 0.32, 0.09 + Math.random() * 0.08))
+    ;(near(x, z) ? close : distant).push([
+      new THREE.Matrix4().compose(new THREE.Vector3(x, size * 0.1, z), q, new THREE.Vector3(size, size * (0.6 + Math.random() * 0.5), size)),
+      new THREE.Color().setHSL(0.2 + Math.random() * 0.08, 0.32, 0.09 + Math.random() * 0.08)])
   }
-  bushes.castShadow = true
+  const bushes = new THREE.Group()
+  // Far bushes are a few pixels wide and outside the shadow map, so they get few faces and no shadow.
+  for (const [list, shape] of [[close, clump(6, 1)], [distant, clump(3, 0)]] as const) {
+    const kind = new THREE.InstancedMesh(shape, material, list.length)
+    list.forEach(([m, color], i) => { kind.setMatrixAt(i, m); kind.setColorAt(i, color) })
+    kind.castShadow = list === close
+    bushes.add(kind)
+  }
   parent.add(bushes)
+  return bushes
 }
 
 export interface Site {
   group: THREE.Group
   /** close: 0 arms open, 1 arms closed under the catch pins. back: 0 pad holds the rocket, 1 pad has let go. */
   update(close: number, back: number, time: number): void
+  /** Leaves out what is too far below to see, from the heights of the camera and the rocket. */
+  hide(eye: number, rocket: number): void
 }
 
 export function buildSite(id: VehicleId): Site {
@@ -205,10 +219,16 @@ export function buildSite(id: VehicleId): Site {
   }
 
   const camera = (x: number, z: number) => z > 0 && z < 560 && Math.abs(x - (z * 170) / 430) < 40 + z * 0.3 // the ground camera's line of sight
-  scrub(group, (x, z) => camera(x, z) || camera(x - v.target.x, z) || (Math.abs(x) < 240 && Math.abs(z) < 170) || Math.hypot(x - v.target.x, z) < 75 || (x < -160 && x > -480 && z < 40 && z > -190))
+  const bushes = scrub(group, (x, z) => camera(x, z) || camera(x - v.target.x, z) || (Math.abs(x) < 240 && Math.abs(z) < 170) || Math.hypot(x - v.target.x, z) < 75 || (x < -160 && x > -480 && z < 40 && z > -190),
+    (x, z) => Math.min(Math.hypot(x, z - 150), Math.hypot(x - v.target.x, z - 150)) < 450)
 
   return {
     group,
+    hide(eye, rocket) {
+      group.visible = eye < 40_000
+      bushes.visible = eye < 8_000
+      ground.visible = rocket < 900 // above that no shadow reaches the ground
+    },
     update(close, back, time) {
       release?.(back)
       arms.forEach((arm, i) => (arm.rotation.y = (i ? -1 : 1) * 0.62 * (1 - close)))

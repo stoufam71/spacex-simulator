@@ -71,39 +71,48 @@ vec2 shell(float h, float up, float height) {
   return vec2(min(t0, t1), max(t0, t1));
 }
 
-vec4 tex(vec2 p) { return texture2D(uNoise, p); }
+// How far the point moves from one pixel to the next. Worked out once, so detail that cannot be seen can really be skipped.
+vec2 gX, gY;
+vec4 tex(vec2 p, float size) { return textureGrad(uNoise, p / size, gX / size, gY / size); }
 // Two turned copies that never line up, so the tile does not show.
-vec4 loose(vec2 p) { return (tex(p) + tex(mat2(0.62, 0.55, -0.55, 0.62) * p + 0.37) - 1.0) * 0.72 + 0.5; }
+const mat2 TURN = mat2(0.62, 0.55, -0.55, 0.62);
+vec4 loose(vec2 p, float size) {
+  return (tex(p, size) + textureGrad(uNoise, TURN * p / size + 0.37, TURN * gX / size, TURN * gY / size) - 1.0) * 0.72 + 0.5;
+}
 
 // From orbit: whole weather systems, because the small pattern below would repeat in a grid
 float weatherAt(vec2 p) {
-  float n = loose(p / 1700000.0).r * 0.42 + loose(p / 430000.0 + 0.3).g * 0.33 + loose(p / 117000.0).b * 0.17 + loose(p / 31000.0).r * 0.08;
+  float n = loose(p, 1700000.0).r * 0.42 + loose(p + 129000.0, 430000.0).g * 0.33 + loose(p, 117000.0).b * 0.17 + loose(p, 31000.0).r * 0.08;
   return smoothstep(0.47, 0.68, n);
 }
 
 float cloudAt(vec2 p) {
   float high = smoothstep(TOP, 220000.0, uCam.y);
-  if (high == 1.0) return weatherAt(p);
-  vec2 q = p + vec2(uTime * 6.0, 0.0);
-  float n = tex(q / 47000.0).r * 0.55 + loose(q / 11000.0 + 0.3).g * 0.45;
-  n += (loose(q / 2300.0).b - 0.5) * 0.16;
   float open = smoothstep(2500.0, 11000.0, length(p + vec2(400.0, 0.0))); // clear sky over the site
-  float c = smoothstep(0.52, 0.72, n) * open;
-  return high > 0.0 ? mix(c, weatherAt(p), high) : c;
+  float c = 0.0;
+  if (high < 1.0 && open > 0.0) {
+    vec2 q = p + vec2(uTime * 6.0, 0.0);
+    float n = tex(q, 47000.0).r * 0.55 + loose(q + 3300.0, 11000.0).g * 0.45;
+    if (abs(n - 0.62) < 0.2) n += (loose(q, 2300.0).b - 0.5) * 0.16; // elsewhere it is all cloud or none
+    c = smoothstep(0.52, 0.72, n) * open;
+  }
+  if (high > 0.0) c = mix(c, weatherAt(p), high);
+  return c;
 }
 
 vec3 ground(vec2 p, vec3 dir, float dist) {
-  vec4 big = tex(p / 26000.0);
+  vec4 big = tex(p, 26000.0);
   // Detail fades with distance, before its repeats become visible.
-  vec4 mid = mix(loose(p / 2900.0), vec4(0.5), 0.75 * smoothstep(12000.0, 50000.0, dist));
-  vec4 small = mix(loose(p / 310.0), vec4(0.5), smoothstep(2500.0, 12000.0, dist));
+  vec4 mid = mix(loose(p, 2900.0), vec4(0.5), 0.75 * smoothstep(12000.0, 50000.0, dist));
+  vec4 small = vec4(0.5), fine = vec4(0.5), grit = vec4(0.5);
+  if (dist < 12000.0) small = mix(loose(p, 310.0), small, smoothstep(2500.0, 12000.0, dist));
+  if (dist < 6000.0) grit = mix(tex(p, 5.3), grit, smoothstep(3000.0, 6000.0, dist));
+  if (dist < 1200.0) fine = mix(loose(p, 37.0), fine, smoothstep(250.0, 1200.0, dist));
   float away = length(vec2(max(abs(p.x + 550.0) - 900.0, 0.0), p.y));
   float coast = ${COAST_X.toFixed(1)} + (big.r - 0.5) * 9000.0 * smoothstep(900.0, 9000.0, abs(p.y)) + (mid.g - 0.5) * 160.0;
   float sea = p.x - coast;
 
   vec3 land = mix(vec3(0.045, 0.07, 0.022), vec3(0.17, 0.15, 0.085), smoothstep(0.35, 0.7, mid.r));
-  vec4 fine = mix(loose(p / 37.0), vec4(0.5), smoothstep(250.0, 1200.0, dist));
-  vec4 grit = tex(p / 5.3);
   land *= (0.5 + 0.9 * small.b) * (0.62 + 0.5 * fine.r + 0.28 * grit.g);
   land = mix(land, vec3(0.05, 0.075, 0.025), 0.6 * smoothstep(0.52, 0.68, fine.g * 0.6 + small.r * 0.4));
   land = mix(land, vec3(0.30, 0.27, 0.20) * (0.75 + 0.5 * small.r), 0.75 * smoothstep(420.0, 60.0, away + (mid.b - 0.5) * 300.0));
@@ -119,9 +128,9 @@ vec3 ground(vec2 p, vec3 dir, float dist) {
 
   if (water > 0.0) {
     float t = uTime * 1.6;
-    vec2 w = tex(p / 61.0 + vec2(t * 0.011, t * 0.007)).rg + tex(p / 173.0 - vec2(t * 0.005, -t * 0.006)).ba - 1.0;
+    vec2 w = tex(p + t * vec2(0.671, 0.427), 61.0).rg + tex(p + t * vec2(-0.865, 1.038), 173.0).ba - 1.0;
     w *= 1.0 - 0.9 * smoothstep(600.0, 5000.0, dist);
-    vec2 swell = (loose(p / 1400.0 + t * 0.0007).rg - 0.5) * (1.0 - 0.8 * smoothstep(8000.0, 40000.0, dist));
+    vec2 swell = (loose(p + t * 0.98, 1400.0).rg - 0.5) * (1.0 - 0.8 * smoothstep(8000.0, 40000.0, dist));
     vec3 n = normalize(vec3(w.x * 0.22 + swell.x * 0.1, 1.0, w.y * 0.22 + swell.y * 0.1));
     float facing = max(dot(-dir, n), 0.02);
     float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
@@ -156,9 +165,18 @@ void main() {
   float to = hits ? earth.x : max(top.y, 0.0);
   if (top.y < 0.0) to = from = 0.0;
 
+  // Clouds are one curved layer with shading faked by looking toward the sun.
+  vec2 layer = shell(h, dir.y, CLOUDS);
+  float tc = h > CLOUDS ? layer.x : (hits ? -1.0 : layer.y);
+  vec2 onLand = uCam.xz + dir.xz * earth.x, onCloud = uCam.xz + dir.xz * tc;
+  vec2 landX = dFdx(onLand), landY = dFdy(onLand), cloudX = dFdx(onCloud), cloudY = dFdy(onCloud);
+
   vec3 color = vec3(0.0);
-  if (hits) color = ground(uCam.xz + dir.xz * earth.x, dir, earth.x);
-  else {
+  if (hits) {
+    gX = landX;
+    gY = landY;
+    color = ground(onLand, dir, earth.x);
+  } else {
     vec3 cell = floor(dir * 190.0);
     vec3 at = fract(dir * 190.0) - 0.5;
     float star = step(0.9965, hash(cell)) * smoothstep(0.28, 0.0, length(at));
@@ -166,12 +184,11 @@ void main() {
     color += vec3(1.0, 0.95, 0.88) * smoothstep(0.99994, 0.99997, mu) * 40.0;
   }
 
-  // Clouds are one curved layer with shading faked by looking toward the sun.
-  vec2 layer = shell(h, dir.y, CLOUDS);
-  float tc = h > CLOUDS ? layer.x : (hits ? -1.0 : layer.y);
   float reach = 260000.0 + 5.0 * max(h - TOP, 0.0); // from orbit the eye sees much farther
   if (tc > 0.0 && tc < reach) {
-    vec2 p = uCam.xz + dir.xz * tc;
+    vec2 p = onCloud;
+    gX = cloudX;
+    gY = cloudY;
     float c = cloudAt(p);
     if (c > 0.0) {
       float thick = cloudAt(p + uSun.xz * 700.0);
