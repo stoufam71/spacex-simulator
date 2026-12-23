@@ -2,7 +2,14 @@
 // (x, y) is the booster's centre of mass; tilt 0 is upright, positive leans east.
 import { COAST_X, deg, TOWER_HALF, TOWER_X, VEHICLES, type Vehicle, type VehicleId } from './vehicles.ts'
 
-export type Part = 'full' | 'ascent' | 'boostback' | 'descent' | 'final' | 'return' | 'deploy' | 'launch'
+export type Part = 'full' | 'return' | 'launch'
+export type Leg = 'ascent' | 'boostback' | 'descent' | 'landing' | 'climb' | 'satellites' | 'deorbit' | 'entry' | 'flop'
+/** What each mission is made of, in order. A flight can start at any leg, and can be that leg only. */
+export const LEGS: Record<Part, Leg[]> = {
+  full: ['ascent', 'boostback', 'descent', 'landing'],
+  return: ['entry', 'flop', 'landing'],
+  launch: ['ascent', 'climb', 'satellites', 'deorbit', 'entry', 'flop', 'landing'],
+}
 export type Phase = 'pad' | 'ascent' | 'staging' | 'boostback' | 'descent' | 'landing' | 'orbit' | 'deploy' | 'deorbit' | 'climb'
 
 export interface Input {
@@ -28,6 +35,8 @@ export interface Result {
 export interface State {
   id: VehicleId
   part: Part
+  from: Leg // where the flight started
+  only: boolean // it ends after that leg
   assisted: boolean
   phase: Phase
   phaseTime: number
@@ -71,6 +80,7 @@ export const BOOSTBACK_TOLERANCE = 5_000
 // Orbit is simplified: the height never changes and only the speed along it counts.
 export const ORBIT_HEIGHT = 275_080
 export const ORBIT_SPEED = 7_740
+const ORBIT_START = 35 * 60 // seconds after liftoff
 const ORBIT_PROP = 53_000 // for the deorbit burn and the landing, kept in tanks of its own
 export const CLIMB_PROP = 1_150_000 // less than the real ship's, for a climb that isn't too long
 const CLIMB_G = 35 // m/s², the engines throttle back by themselves to stay below this
@@ -116,7 +126,7 @@ export function authority(s: State): number {
 export function onPad(id: VehicleId, part: Part, assisted: boolean): State {
   const v = VEHICLES[id]
   return {
-    id, part, assisted, phase: 'pad', phaseTime: 0, t: 0,
+    id, part, from: LEGS[part][0], only: false, assisted, phase: 'pad', phaseTime: 0, t: 0,
     x: 0, y: v.launchBase + v.ref, vx: 0, vy: 0, tilt: 0, spin: 0, rcs: 0, fins: 0, hold: 0,
     prop: v.prop, on: false, throttle: 1, power: 0, engines: v.engines.ascent, auto: false, hovering: false,
     upper: null, impact: 0, impactAge: 0, pathError: 0, stress: 0, result: null,
@@ -174,12 +184,18 @@ function enterAir(s: State, miss: number) {
 
 /** The ship in orbit with its satellites, not yet lined up. */
 export function onOrbit(assisted: boolean): State {
-  const s = onPad('ship', 'deploy', assisted)
+  const s = onPad('ship', 'launch', assisted)
   return Object.assign(s, {
-    phase: 'orbit', t: 35 * 60, x: 300_000, y: ORBIT_HEIGHT, vx: ORBIT_SPEED, tilt: 90 * deg, hold: 90 * deg,
+    phase: 'orbit', t: ORBIT_START, x: 300_000, y: ORBIT_HEIGHT, vx: ORBIT_SPEED, tilt: 90 * deg, hold: 90 * deg,
     prop: ORBIT_PROP, impact: orbitImpact(ORBIT_SPEED), pairs: PAIRS, sinceRelease: RELEASE_TIME,
   })
 }
+
+export const legOf = (s: State): Leg =>
+  s.phase === 'pad' || s.phase === 'ascent' || s.phase === 'staging' ? 'ascent'
+  : s.phase === 'orbit' || s.phase === 'deploy' ? 'satellites'
+  : s.phase === 'descent' && s.id === 'ship' ? (s.y > 20_000 ? 'entry' : 'flop')
+  : s.phase
 
 export const inOrbit = (s: State) => s.phase === 'orbit' || s.phase === 'deploy' || s.phase === 'deorbit'
 const orbitImpact = (vx: number) => VEHICLES.ship.target.x + (vx - ORBIT_SPEED + DEORBIT) * DEORBIT_REACH
@@ -231,15 +247,22 @@ export function predictImpact(s: State): number {
   return s.id === 'ship' && !s.on ? x + FLIP_DRIFT : x
 }
 
-/** How much faster than real time the game should run: long quiet stretches are sped up. */
-export function timeWarp(s: State): number {
-  if (s.phase === 'ascent') return s.y > 1500 ? 2 : 1
-  if (s.phase === 'climb') return s.phaseTime > 8 ? 2 : 1 // the booster falls away in real time
+/** How much faster than real time the game should run: long quiet stretches are sped up, more so in a short flight. */
+export function timeWarp(s: State, short = false): number {
+  const v = VEHICLES[s.id]
+  const quick = short ? 6 : 2
+  if (s.phase === 'ascent') {
+    if (s.y < (short ? 300 : 1500)) return 1
+    if (s.prop < v.reserve * 1.7) return 2 // time to get ready for the separation
+    return short ? 4 : 2 // not faster: a careless turn in thick air breaks the rocket
+  }
+  if (s.phase === 'climb') return s.phaseTime < 8 ? 1 : short ? 4 : 2 // the booster falls away in real time
+  if (s.phase === 'boostback') return short && s.on && Math.abs(s.impact - v.target.x) > 80_000 ? 4 : 1
   if (s.phase !== 'descent' || s.on) return 1
-  if (s.id === 'ship') return s.y > 4000 ? 2 : 1
-  const wake = VEHICLES[s.id].entryBurn ? 66_000 : 30_000
-  if (s.vy > 0 || s.y > wake + 20_000) return 10
-  return s.y > wake ? 4 : s.y > 12_000 ? 2 : 1
+  if (s.id === 'ship') return s.y > 4000 ? quick : 1
+  const wake = v.entryBurn ? 66_000 : 30_000
+  if (s.vy > 0 || s.y > wake + 20_000) return short ? 20 : 10
+  return s.y > wake ? 4 : s.y > 12_000 ? (short ? 3 : 2) : 1 // faster than this, a late correction breaks the booster
 }
 
 function enter(s: State, phase: Phase) {
@@ -433,6 +456,7 @@ export function step(s: State, input: Input, dt = DT) {
   if (s.upper) moveUpper(s, dt)
 
   progress(s, v, dt)
+  if (s.only && !s.result && legOf(s) !== s.from) finishLeg(s, v)
   if (!s.result) contact(s, v)
 }
 
@@ -447,7 +471,7 @@ function moveUpper(s: State, dt: number) {
   u.tilt = Math.min(80 * deg, u.tilt + 0.004 * dt)
 }
 
-/** Phase changes and the ends of single-part missions. */
+/** Phase changes. */
 function progress(s: State, v: Vehicle, dt: number) {
   const base = baseY(s)
   s.door = clamp(s.door + (s.phase === 'deploy' ? dt : -dt) / 2.5, 0, 1)
@@ -459,6 +483,7 @@ function progress(s: State, v: Vehicle, dt: number) {
     if (!s.on && s.power < 0.05 && Math.abs(miss) < DEORBIT_TOLERANCE) {
       s.power = 0
       s.burnMiss = Math.abs(miss)
+      if (s.only) return finishLeg(s, v)
       s.t += 40 * 60 // half an orbit of coasting is skipped
       enterAir(s, miss)
     } else if (s.prop <= 0) fail(s, 'Stuck in orbit', 'The fuel ran out before the ship was on its way to the tower.')
@@ -480,31 +505,60 @@ function progress(s: State, v: Vehicle, dt: number) {
     s.upper = { x: s.x, y: s.y, vx: s.vx, vy: s.vy, tilt: s.tilt, age: 0 }
   } else if (s.phase === 'staging' && s.upper) {
     if (s.upper.age > 1) s.on = false
-    if (s.upper.age < (s.part === 'ascent' ? FALCON_IGNITION + 3 : CLEAR)) return // that mission ends here, so it shows the ignition too
+    if (s.upper.age < (s.only ? FALCON_IGNITION + 3 : CLEAR)) return // an ascent alone ends here, so it shows the ignition too
+    if (s.only) return finishLeg(s, v)
     if (s.part === 'launch') return climbOn(s)
     s.impact = predictImpact(s)
     enter(s, 'boostback')
-    if (s.part === 'ascent') {
-      const error = s.pathError / s.t / deg
-      succeed(s, 'Stage separation', 'The upper stage is on its way to orbit.', [
-        { label: 'Path error', value: `${error.toFixed(1)}°`, points: points(error, 1, 12) },
-        { label: 'Fuel left to return', value: tonnes(s.prop), points: points(-s.prop / v.reserve, -0.97, -0.6) },
-      ])
-    }
   } else if (s.phase === 'boostback') {
     const miss = Math.abs(s.impact - v.target.x)
     if (!s.on && s.power < 0.05 && miss < BOOSTBACK_TOLERANCE) {
       enter(s, 'descent')
-      if (s.part === 'boostback')
-        succeed(s, 'On course for home', 'The booster is falling back toward the landing site.', [
-          { label: 'Predicted miss', value: `${(miss / 1000).toFixed(1)} km`, points: points(miss, 700, BOOSTBACK_TOLERANCE) },
-          { label: 'Fuel left', value: tonnes(s.prop), points: points(-s.prop / v.reserve, -0.38, -0.1) },
-        ])
     } else if (s.vy < 0 && base < 70_000) {
-      if (s.part === 'boostback') fail(s, 'Missed the way home', 'The booster fell back before it was aimed at the landing site.')
+      if (s.only) fail(s, 'Missed the way home', 'The booster fell back before it was aimed at the landing site.')
       else enter(s, 'descent')
     }
   } else if (s.phase === 'descent' && base < v.landingAltitude) enter(s, 'landing')
+}
+
+const satelliteLine = (s: State): ScoreLine =>
+  ({ label: 'Satellites released', value: `${2 * (PAIRS - s.lost)} of ${2 * PAIRS}`, points: 1 - s.lost / PAIRS })
+const orbitLine = (s: State): ScoreLine =>
+  ({ label: 'Orbit height', value: `${(s.orbitError / 1000).toFixed(1)} km off`, points: points(s.orbitError, 3_000, 60_000) })
+const burnLine = (s: State): ScoreLine =>
+  ({ label: 'Deorbit burn', value: `${(s.burnMiss / 1000).toFixed(1)} km off`, points: points(s.burnMiss, 2_000, DEORBIT_TOLERANCE) })
+
+/** The score of a flight that was one leg only. A landing is scored at touchdown instead. */
+function finishLeg(s: State, v: Vehicle) {
+  const miss = Math.abs(s.impact - v.target.x)
+  const aim = (perfect: number, worst: number): ScoreLine =>
+    ({ label: 'Predicted miss', value: miss < 1000 ? `${miss.toFixed(0)} m` : `${(miss / 1000).toFixed(1)} km`, points: points(miss, perfect, worst) })
+  if (s.from === 'ascent') {
+    const error = s.pathError / s.t / deg
+    succeed(s, 'Stage separation', 'The upper stage is on its way to orbit.', [
+      { label: 'Path error', value: `${error.toFixed(1)}°`, points: points(error, 1, 12) },
+      { label: 'Fuel left to return', value: tonnes(s.prop), points: points(-s.prop / v.reserve, -0.97, -0.6) },
+    ])
+  } else if (s.from === 'boostback') {
+    succeed(s, 'On course for home', 'The booster is falling back toward the landing site.', [
+      aim(700, BOOSTBACK_TOLERANCE),
+      { label: 'Fuel left', value: tonnes(s.prop), points: points(-s.prop / v.reserve, -0.38, -0.1) },
+    ])
+  } else if (s.from === 'climb') {
+    const rise = Math.abs(s.vy)
+    succeed(s, 'In orbit', 'Starship is ready to release its satellites.', [
+      orbitLine(s),
+      { label: 'Climbing or falling', value: `${rise.toFixed(0)} m/s`, points: points(rise, 20, 400) },
+    ])
+  } else if (s.from === 'satellites') {
+    const time = s.t - ORBIT_START
+    succeed(s, 'Satellites released', 'They open their solar arrays and climb by themselves.', [
+      satelliteLine(s),
+      { label: 'Time', value: `${time.toFixed(0)} s`, points: points(time, 60, 180) },
+    ])
+  } else if (s.from === 'deorbit') succeed(s, 'On the way home', 'Starship will meet the air half an orbit from here.', [burnLine(s)])
+  else if (s.from === 'entry') succeed(s, 'Through the heat', 'The worst of the re-entry is over.', [aim(300, 6_000)])
+  else succeed(s, 'Ready to land', 'The next step is the landing burn.', [aim(60, 1_500)])
 }
 
 /** Touchdown, tower catch and collisions. */
@@ -530,6 +584,7 @@ function contact(s: State, v: Vehicle) {
     if (problem) return fail(s, tower ? 'Catch failed' : 'Hard landing', problem)
     const sink = -s.vy
     const tilt = Math.abs(s.tilt) / deg
+    const flown = (leg: Leg) => LEGS[s.part].indexOf(leg) >= LEGS[s.part].indexOf(s.from)
     const goodFuel = s.id === 'ship' ? 15_000 : tower ? 70_000 : 5_000
     s.on = false
     s.power = 0
@@ -538,11 +593,9 @@ function contact(s: State, v: Vehicle) {
       { label: 'Tilt', value: `${tilt.toFixed(1)}°`, points: points(tilt, 0.5, (limits.tilt / deg) * 1.4) },
       { label: 'Distance from centre', value: `${miss.toFixed(1)} m`, points: points(miss, limits.miss * 0.1, limits.miss * 1.3) },
       { label: 'Fuel left', value: tonnes(s.prop), points: points(-s.prop, -goodFuel, 0) },
-      ...(s.part === 'launch' ? [{ label: 'Orbit height', value: `${(s.orbitError / 1000).toFixed(1)} km off`, points: points(s.orbitError, 3_000, 60_000) }] : []),
-      ...(s.part === 'deploy' || s.part === 'launch' ? [
-        { label: 'Satellites released', value: `${2 * (PAIRS - s.lost)} of ${2 * PAIRS}`, points: 1 - s.lost / PAIRS },
-        { label: 'Deorbit burn', value: `${(s.burnMiss / 1000).toFixed(1)} km off`, points: points(s.burnMiss, 2_000, DEORBIT_TOLERANCE) },
-      ] : []),
+      ...(flown('climb') ? [orbitLine(s)] : []),
+      ...(flown('satellites') ? [satelliteLine(s)] : []),
+      ...(flown('deorbit') ? [burnLine(s)] : []),
     ])
     s.vx = s.vy = s.spin = 0
     return

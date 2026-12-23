@@ -59,18 +59,23 @@ Flight buttons appear on touch screens: tilt under the left thumb, throttle and 
 
 ## Rocket viewer
 
-**Look at the rockets** in the menu shows each model up close: Falcon 9, its booster with the legs out, the full Starship stack, Super Heavy and Starship. Drag to rotate, right-drag or use two fingers to move, scroll or pinch to zoom.
+**View rockets** in the menu shows each model up close: Falcon 9, its booster with the legs out, the full Starship stack, Super Heavy and Starship. Drag to rotate, right-drag or use two fingers to move, scroll or pinch to zoom.
 
 ## Missions
 
-- **Full mission:** liftoff to landing.
-- **Ascent:** liftoff to stage separation.
-- **Boostback:** flip the booster and burn until the landing point reaches home.
-- **Descent + landing:** steer the falling booster, then land it.
-- **Final landing only:** the last few kilometres. The best place to start.
-- **Starship return:** re-entry, belly flop, flip and catch. Shown when Super Heavy + Starship is selected.
-- **Launch + deploy:** the satellite mission from liftoff. After stage separation you stay with Starship and follow the tilt marker up to orbit. Shown when Super Heavy + Starship is selected.
-- **Deploy satellites:** start in orbit at 275 km, turn the ship upright with its engines toward the Earth, open the door and release 24 Starlinks in pairs with `Space`. Each pair turns the ship a little, and a pair released while it turns too fast hits the door and is lost. Then turn the engines forward, brake until the landing point reaches the tower, and fly the return. Based on Starship Flight 16 (December 2026). The orbit is simplified, the long coast is skipped, and the satellite and door sizes are estimates. Shown when Super Heavy + Starship is selected.
+Pick a rocket, then a mission. Falcon 9 has one mission. Starship has three:
+
+- **Booster:** ascent, boostback, descent and landing. Falcon 9 flies this one too.
+- **Ship return:** re-entry, belly flop, then flip and catch.
+- **Satellites:** launch, then stay with Starship after stage separation and follow the tilt marker up to orbit at 275 km. Turn the ship upright with its engines toward the Earth, open the door and release 24 Starlinks in pairs with `Space`. Each pair turns the ship a little, and a pair released while it turns too fast hits the door and is lost. Then turn the engines forward, brake until the landing point reaches the tower, and fly the return. Based on Starship Flight 16 (December 2026). The orbit is simplified, the long coast is skipped, and the satellite and door sizes are estimates.
+
+**Fly** sets how much of it you play:
+
+- **Whole mission:** from the start to the landing.
+- **Start from:** begin at any phase and fly on to the landing. Landing is the best place to start.
+- **One phase:** only that phase, with its own score.
+
+**Length: Short** makes the quiet parts pass faster, so a whole mission takes about two thirds of the time. Stage separation, satellite release and landing keep their normal speed.
 
 ## Difficulty
 

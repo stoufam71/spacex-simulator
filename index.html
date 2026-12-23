@@ -78,39 +78,52 @@
 
   <main id="menu">
     <form id="setup">
-      <h1>Booster Home</h1>
-      <p class="lead">Launch it, turn it around, and bring it back.</p>
-      <fieldset class="rockets">
-        <legend>Rocket</legend>
-        <label><input type="radio" name="id" value="falcon" checked><span><b>Falcon 9 Block 5</b><small>Lands on legs. Cannot hover, so timing decides it.</small></span></label>
-        <label><input type="radio" name="id" value="starship"><span><b>Super Heavy + Starship V3</b><small>Caught by the tower arms. Can hover briefly.</small></span></label>
-      </fieldset>
-      <fieldset class="parts">
-        <legend>Mission</legend>
-        <label><input type="radio" name="part" value="full" checked><span>Full mission</span></label>
-        <label><input type="radio" name="part" value="ascent"><span>Ascent</span></label>
-        <label><input type="radio" name="part" value="boostback"><span>Boostback</span></label>
-        <label><input type="radio" name="part" value="descent"><span>Descent + landing</span></label>
-        <label><input type="radio" name="part" value="final"><span>Final landing only</span></label>
-        <label id="return" hidden><input type="radio" name="part" value="return"><span><b>Starship return</b><small>Re-entry, belly flop, flip and catch</small></span></label>
-        <label id="deploy" hidden><input type="radio" name="part" value="deploy"><span><b>Deploy satellites</b><small>Starts in orbit</small></span></label>
-        <label id="launch" hidden><input type="radio" name="part" value="launch"><span><b>Launch + deploy</b><small>From liftoff</small></span></label>
-      </fieldset>
-      <fieldset class="modes">
-        <legend>Difficulty</legend>
-        <label><input type="radio" name="mode" value="assisted" checked><span>Assisted</span></label>
-        <label><input type="radio" name="mode" value="manual"><span>Manual</span></label>
+      <div class="what">
+        <h1>Booster Home</h1>
+        <p class="lead">Launch it, turn it around, and bring it back.</p>
+        <fieldset class="rockets">
+          <legend>Rocket</legend>
+          <label><input type="radio" name="id" value="falcon" checked><span><b>Falcon 9</b><small>Lands on its legs</small></span></label>
+          <label><input type="radio" name="id" value="starship"><span><b>Starship</b><small>Caught by the tower</small></span></label>
+        </fieldset>
+        <fieldset class="three" id="parts" hidden>
+          <legend>Mission</legend>
+          <label><input type="radio" name="part" value="full" checked><span>Booster</span></label>
+          <label><input type="radio" name="part" value="return"><span>Ship return</span></label>
+          <label><input type="radio" name="part" value="launch"><span>Satellites</span></label>
+        </fieldset>
+        <fieldset class="three">
+          <legend>Fly</legend>
+          <label><input type="radio" name="range" value="all" checked><span>Whole mission</span></label>
+          <label><input type="radio" name="range" value="from"><span>Start from</span></label>
+          <label><input type="radio" name="range" value="only"><span>One phase</span></label>
+          <p id="legs-note"></p>
+        </fieldset>
+        <fieldset id="legs" aria-label="Phase" hidden></fieldset>
+      </div>
+      <div class="how">
+        <div class="pair">
+          <fieldset>
+            <legend>Difficulty</legend>
+          <label><input type="radio" name="mode" value="assisted" checked><span>Assisted</span></label>
+          <label><input type="radio" name="mode" value="manual"><span>Manual</span></label>
+          </fieldset>
+          <fieldset>
+            <legend>Length</legend>
+          <label><input type="radio" name="length" value="normal" checked><span>Normal</span></label>
+          <label><input type="radio" name="length" value="short"><span>Short</span></label>
+          </fieldset>
+        </div>
         <p id="mode-note"></p>
-      </fieldset>
-      <fieldset class="speeds">
-        <legend>Game speed</legend>
-        <label><input type="radio" name="speed" value="1" checked><span>1x</span></label>
-        <label><input type="radio" name="speed" value="2"><span>2x</span></label>
-        <label><input type="radio" name="speed" value="4"><span>4x</span></label>
-        <label><input type="radio" name="speed" value="8"><span>8x</span></label>
-      </fieldset>
-      <button type="submit" class="go">Start flight</button>
-      <button type="button" id="look">Look at the rockets</button>
+        <fieldset class="speeds">
+          <legend>Game speed</legend>
+          <label><input type="radio" name="speed" value="1" checked><span>1x</span></label>
+          <label><input type="radio" name="speed" value="2"><span>2x</span></label>
+          <label><input type="radio" name="speed" value="4"><span>4x</span></label>
+          <label><input type="radio" name="speed" value="8"><span>8x</span></label>
+        </fieldset>
+      </div>
+      <div class="start"><button type="submit" class="go">Start flight</button><button type="button" id="look">View rockets</button></div>
       <p class="controls keyboard"><kbd>W</kbd><kbd>S</kbd> throttle <kbd>A</kbd><kbd>D</kbd> tilt <kbd>Space</kbd> engines <kbd>F</kbd> speed <kbd>C</kbd> camera <kbd>P</kbd> pause <kbd>R</kbd> retry <kbd>M</kbd> mute</p>
       <p class="fine">Fan-made game. Not affiliated with SpaceX.</p>
     </form>

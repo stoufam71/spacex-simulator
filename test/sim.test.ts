@@ -1,18 +1,26 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { fly, guide, pilot, startOf } from '../src/guidance.ts'
-import { canSeparate, DEORBIT_TOLERANCE, DT, dynamicPressure, PAIRS, step, upperPower, type Input, type Part, type State } from '../src/sim.ts'
+import { canSeparate, DEORBIT_TOLERANCE, DT, dynamicPressure, legOf, LEGS, PAIRS, step, timeWarp, upperPower, type Input, type Leg, type Part, type State } from '../src/sim.ts'
 import { deg, VEHICLES, type VehicleId } from '../src/vehicles.ts'
 
 const vehicles: VehicleId[] = ['falcon', 'starship']
-const parts: Part[] = ['full', 'ascent', 'boostback', 'descent', 'final']
+const missions: [VehicleId, Part][] = [['falcon', 'full'], ['starship', 'full'], ['starship', 'return'], ['starship', 'launch']]
 
-describe('the scripted pilot succeeds', { concurrency: true }, () => {
-  for (const id of vehicles) for (const assisted of [true, false]) for (const part of parts)
-    test(`${id} ${part} ${assisted ? 'assisted' : 'manual'}`, () => {
-      const s = fly(startOf(id, part, assisted))
+describe('the scripted pilot succeeds from every leg', { concurrency: true }, () => {
+  for (const [id, part] of missions) for (const from of LEGS[part]) for (const only of [false, true]) for (const assisted of [true, false])
+    test(`${id} ${part} from ${from}${only ? ' only' : ''} ${assisted ? 'assisted' : 'manual'}`, () => {
+      const s = startOf(id, part, assisted, from, only)
+      assert.equal(legOf(s), from)
+      const legs = new Set<string>([from])
+      let leg = ''
+      fly(s, (s) => { leg = legOf(s); if (!only) legs.add(leg); return false })
       assert.ok(s.result?.ok, `${s.result?.title}: ${s.result?.reason}`)
       assert.ok(s.result.score > 50 && s.result.score <= 100, `score ${s.result.score}`)
+      if (only) assert.equal(leg, from, 'it ended with the leg')
+      else assert.deepEqual([...legs], LEGS[part].slice(LEGS[part].indexOf(from)))
+      const labels = s.result.lines.map((l) => l.label) // only what was flown counts
+      if (!only) assert.equal(labels.includes('Satellites released'), legs.has('satellites'))
     })
 })
 
@@ -44,13 +52,13 @@ const run = (s: State, input: (s: State) => typeof idle) => {
 }
 
 for (const id of vehicles) test(`${id}: no landing burn is a crash`, () => {
-  const s = run(startOf(id, 'final', true), () => idle)
+  const s = run(startOf(id, 'full', true, 'landing'), () => idle)
   assert.equal(s.result?.ok, false)
   assert.equal(s.result.score, 0)
 })
 
 test('falcon: skipping the entry burn breaks the booster', () => {
-  const s = run(startOf('falcon', 'descent', true), (s) => ({ ...pilot(s), engine: false }))
+  const s = run(startOf('falcon', 'full', true, 'descent'), (s) => ({ ...pilot(s), engine: false }))
   assert.equal(s.result?.title, 'Broke apart')
 })
 
@@ -67,7 +75,7 @@ test('super heavy can hover: minimum thrust is below its weight', () => {
 /** Flies super heavy to the hover near the arms, lets go of the keys, and reports its motion after `seconds`. */
 function letGo(assisted: boolean, seconds: number) {
   const v = VEHICLES.starship
-  const s = fly(startOf('starship', 'final', assisted), (s) => s.engines === v.engines.final && s.y - v.ref < v.target.y + 60)
+  const s = fly(startOf('starship', 'full', assisted, 'landing'), (s) => s.engines === v.engines.final && s.y - v.ref < v.target.y + 60)
   assert.equal(s.result, null)
   s.throttle = 1
   for (let i = 0; i < seconds / DT; i++) step(s, idle)
@@ -88,7 +96,7 @@ test('assisted holds the hover for you, manual does not', () => {
 /** A good landing one metre above the target, spoiled by `change`. */
 function touchdown(id: VehicleId, change: Partial<State>) {
   const v = VEHICLES[id]
-  const s = startOf(id, id === 'ship' ? 'return' : 'final', false)
+  const s = id === 'ship' ? startOf(id, 'return', false) : startOf(id, 'full', false, 'landing')
   Object.assign(s, { phase: 'landing', on: false, power: 0, x: v.target.x, y: v.target.y + v.ref + 1, vx: 0, vy: -1, tilt: 0, spin: 0 }, change)
   return run(s, () => idle).result!
 }
@@ -102,41 +110,41 @@ for (const id of ['falcon', 'starship', 'ship'] as const) test(`${id}: only a ge
 })
 
 test('running dry before touchdown is a crash that says so', () => {
-  const s = startOf('falcon', 'final', true)
+  const s = startOf('falcon', 'full', true, 'landing')
   s.prop = 500
   assert.equal(fly(s).result?.ok, false)
   assert.equal(s.result?.title, 'Out of fuel')
 })
 
-/** Flies assisted like a person: five decisions a second, each acted on 0.4 s late. */
-function flyLate(id: VehicleId, part: Part): State {
-  const s = startOf(id, part, true)
+/** Flies like a person: five decisions a second, each acted on 0.4 s late, however fast the game runs. */
+function flyLate(s: State, warp: (s: State) => number = () => 1): State {
   const queue: { at: number; input: Input }[] = []
   let input: Input = { steer: 0, throttle: 0, engine: false }
-  let next = s.t
+  let next = 0, clock = 0 // real seconds
   for (let i = 0; !s.result && i < 200_000; i++) {
-    if (s.t >= next) {
-      queue.push({ at: s.t + 0.4, input: pilot(s) })
-      next = s.t + 0.2
+    if (clock >= next) {
+      queue.push({ at: clock + 0.4, input: pilot(s) })
+      next = clock + 0.2
     }
-    while (queue.length && queue[0].at <= s.t) {
+    while (queue.length && queue[0].at <= clock) {
       input = queue.shift()!.input
       input.engine &&= guide(s).engine !== s.on // the press may be out of date by now
     }
+    clock += DT / warp(s)
     step(s, input)
     input.engine = false
   }
   return s
 }
 
-for (const [id, part] of [['falcon', 'final'], ['starship', 'final'], ['ship', 'return']] as const)
-  test(`${id} ${part}: assisted forgives a slow reaction`, () => {
-    const s = flyLate(id, part)
+for (const [id, part, from] of [['falcon', 'full', 'landing'], ['starship', 'full', 'landing'], ['ship', 'return', 'entry']] as const)
+  test(`${id} ${from}: assisted forgives a slow reaction`, () => {
+    const s = flyLate(startOf(id, part, true, from))
     assert.ok(s.result?.ok, `${s.result?.title}: ${s.result?.reason}`)
   })
 
 test('thrusters fire toward the commanded turn, and only on the way home', () => {
-  const home = startOf('falcon', 'boostback', false)
+  const home = startOf('falcon', 'full', false, 'boostback')
   step(home, { steer: 1, throttle: 0, engine: false })
   assert.ok(home.rcs > 0.9)
   step(home, { steer: -1, throttle: 0, engine: false })
@@ -159,9 +167,9 @@ for (const id of vehicles)
     assert.ok(s.fins < -0.3)
   })
 
-for (const [id, part] of [['starship', 'final'], ['ship', 'return']] as const)
-  test(`${id} ${part}: autopilot holds a steady throttle over the arms`, () => {
-    const s = fly(startOf(id, part, true), (s) => s.hovering)
+for (const [id, part, from] of [['starship', 'full', 'landing'], ['ship', 'return', 'entry']] as const)
+  test(`${id} ${from}: autopilot holds a steady throttle over the arms`, () => {
+    const s = fly(startOf(id, part, true, from), (s) => s.hovering)
     let presses = 0
     let last = 0
     for (let i = 0; !s.result && i < 200_000; i++) {
@@ -175,10 +183,10 @@ for (const [id, part] of [['starship', 'final'], ['ship', 'return']] as const)
   })
 
 describe('the autopilot lands on the tower in one burn, without hovering', () => {
-  for (const [id, part] of [['starship', 'full'], ['starship', 'final'], ['ship', 'return']] as [VehicleId, Part][])
+  for (const [id, part, from] of [['starship', 'full', 'ascent'], ['starship', 'full', 'landing'], ['ship', 'return', 'entry']] as [VehicleId, Part, Leg][])
     for (const assisted of [true, false])
-      test(`${id} ${part} ${assisted ? 'assisted' : 'manual'}`, () => {
-        const s = startOf(id, part, assisted)
+      test(`${id} ${from} ${assisted ? 'assisted' : 'manual'}`, () => {
+        const s = startOf(id, part, assisted, from)
         s.auto = true
         let slow = 0
         let input = idle
@@ -235,7 +243,7 @@ for (const id of vehicles) {
 
 for (const assisted of [true, false]) for (const auto of [true, false])
   test(`deploy ${assisted ? 'assisted' : 'manual'}${auto ? ' auto' : ''}: releases every satellite and gets home`, () => {
-    const s = startOf('ship', 'deploy', assisted)
+    const s = startOf('ship', 'launch', assisted, 'satellites')
     s.auto = auto
     const phases = new Set<string>()
     fly(s, (s) => { phases.add(s.phase); return false })
@@ -246,13 +254,13 @@ for (const assisted of [true, false]) for (const auto of [true, false])
   })
 
 test('deploy: the door only opens when the ship is lined up', () => {
-  const s = startOf('ship', 'deploy', true)
+  const s = startOf('ship', 'launch', true, 'satellites')
   step(s, space)
   assert.equal(s.phase, 'orbit')
 })
 
 test('deploy: a pair released while the ship turns too fast is lost', () => {
-  const s = fly(startOf('ship', 'deploy', false), (s) => s.door === 1)
+  const s = fly(startOf('ship', 'launch', false, 'satellites'), (s) => s.door === 1)
   step(s, space)
   assert.deepEqual([s.pairs, s.lost], [PAIRS - 1, 0])
   step(s, space)
@@ -265,14 +273,14 @@ test('deploy: a pair released while the ship turns too fast is lost', () => {
 })
 
 test('deploy: assisted stops the turn after each pair by itself', () => {
-  const s = fly(startOf('ship', 'deploy', true), (s) => s.door === 1)
+  const s = fly(startOf('ship', 'launch', true, 'satellites'), (s) => s.door === 1)
   while (s.phase === 'deploy') step(s, space)
   assert.equal(s.lost, 0)
 })
 
 test('deploy: a poor burn starts the re-entry off course, too much or too little keeps the ship in orbit', () => {
   const burnt = (miss: number) => {
-    const s = fly(startOf('ship', 'deploy', true), (s) => s.phase === 'deorbit')
+    const s = fly(startOf('ship', 'launch', true, 'satellites'), (s) => s.phase === 'deorbit')
     s.vx -= 100 - miss / 4000 // what a burn that misses by this much does
     step(s, idle)
     return s
@@ -292,7 +300,7 @@ test('deploy: a poor burn starts the re-entry off course, too much or too little
 
 test('deploy: assisted settles on the marker when the player lets go near it', () => {
   for (const release of [30 * deg, 15 * deg, 0]) {
-    const s = startOf('ship', 'deploy', true)
+    const s = startOf('ship', 'launch', true, 'satellites')
     while (s.tilt > release) step(s, { steer: -1, throttle: 0, engine: false })
     for (let i = 0; i < 12 / DT; i++) step(s, idle)
     step(s, space)
@@ -336,4 +344,21 @@ for (const id of vehicles) for (const assisted of [true, false])
     while (lit < 0) { step(s, idle); if (upperPower(s) > 0) lit = gap() }
     if (id === 'falcon') assert.ok(lit > 8, `the upper stage lights ${lit} m away`)
     else assert.equal(lit, 0, 'hot staging: the ship lights while attached')
+  })
+
+for (const [id, part] of missions)
+  test(`short ${id} ${part}: takes less time and still forgives a slow reaction`, () => {
+    const seconds = (short: boolean) => {
+      const s = startOf(id, part, true)
+      let time = 0
+      fly(s, (s) => { time += DT / timeWarp(s, short); return false })
+      return time
+    }
+    assert.ok(seconds(true) < 0.75 * seconds(false), `${seconds(true)} of ${seconds(false)} s`)
+    // up to the landing, which is never sped up
+    const legs = LEGS[part].slice(0, -1)
+    for (const from of legs) {
+      const s = flyLate(startOf(id, part, true, from, true), (s) => timeWarp(s, true))
+      assert.ok(s.result?.ok, `${from}: ${s.result?.title}: ${s.result?.reason}`)
+    }
   })

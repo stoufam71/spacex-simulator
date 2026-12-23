@@ -1,8 +1,8 @@
 import { Sound } from './audio.ts'
 import { fly, pilot, startOf } from './guidance.ts'
 import { Hangar, MODELS } from './hangar.ts'
-import { $, forTouch, phaseName, phasesOf, resetHud, showResult, updateHud } from './hud.ts'
-import { airDensity, DT, dynamicPressure, onPad, step, timeWarp, type Input, type Part, type State } from './sim.ts'
+import { $, forTouch, LEG_NAMES, phaseName, phasesOf, resetHud, showResult, updateHud } from './hud.ts'
+import { airDensity, DT, dynamicPressure, LEGS, onPad, step, timeWarp, type Input, type Leg, type Part, type State } from './sim.ts'
 import type { VehicleId } from './vehicles.ts'
 import { CAMERAS, View } from './view.ts'
 
@@ -13,6 +13,7 @@ const setup = $<HTMLFormElement>('setup')
 const models = $<HTMLFormElement>('models')
 const paused = $<HTMLDialogElement>('paused')
 const jump = $('jump')
+const lengths = setup.elements.namedItem('length') as RadioNodeList
 const speeds = setup.elements.namedItem('speed') as RadioNodeList // the menu choice is the only copy of the game speed
 const held = new Set<string>()
 const touches = new Map<number, string>() // finger on a flight button: the key it stands for
@@ -29,19 +30,31 @@ let typed = ''
 
 function choice() {
   const form = new FormData(setup)
-  const part = form.get('part') as Part
-  return { id: part === 'return' || part === 'deploy' ? 'ship' : part === 'launch' ? 'starship' : form.get('id') as VehicleId, part, assisted: form.get('mode') === 'assisted' }
+  const id = form.get('id') as VehicleId
+  const part = id === 'falcon' ? 'full' : form.get('part') as Part
+  const range = form.get('range')
+  const leg = form.get('leg') as Leg | null
+  const from = range !== 'all' && leg && LEGS[part].includes(leg) ? leg : LEGS[part][0]
+  return { id, part, assisted: form.get('mode') === 'assisted', from, only: range === 'only', range }
 }
 
 function preview() {
-  const falcon = new FormData(setup).get('id') === 'falcon'
-  $('return').hidden = $('deploy').hidden = $('launch').hidden = falcon
-  if (falcon && ['return', 'deploy', 'launch'].includes(choice().part)) setup.querySelector<HTMLInputElement>('[value=full]')!.checked = true
-  const { assisted } = choice()
-  const id = falcon ? 'falcon' : 'starship' // the ship returns from space, so the menu shows the full stack
+  const { id, part, assisted, from, range } = choice()
+  $('parts').hidden = id === 'falcon'
+  $('legs').hidden = range === 'all'
+  if ($('legs').dataset.part !== part) { // keeps the chosen phase if the new mission has it too
+    $('legs').dataset.part = part
+    $('legs').replaceChildren(...LEGS[part].map((leg) => {
+      const label = document.createElement('label')
+      label.innerHTML = `<input type="radio" name="leg" value="${leg}"${leg === from ? ' checked' : ''}><span>${LEG_NAMES[leg]}</span>`
+      return label
+    }))
+  }
+  $('legs-note').hidden = range !== 'all'
+  $('legs-note').textContent = LEGS[part].map((leg) => LEG_NAMES[leg]).join(', ')
   $('mode-note').textContent = forTouch(!assisted
     ? id === 'falcon' ? 'Nothing steadies the rocket. You stop every turn yourself.' : 'Nothing steadies the rocket, and you hold the hover yourself with throttle and tilt.'
-    : id === 'falcon' ? 'You light the landing burn, the rocket brakes. Let go of A and D to stop drifting.' : 'You light the landing burn, the rocket brakes and hovers. Let go of A and D to stop, hold S to lower it.')
+    : id === 'falcon' ? 'You light the landing burn, the rocket brakes. Let go of A and D to stop drifting.' : 'You light the landing burn, the rocket brakes and hovers. Let go of A and D to stop, hold S to lower it.') + (lengths.value === 'short' ? ' Short: the quiet parts pass faster.' : '')
   if (state.id !== id || state.phase !== 'pad' || state.result) {
     state = onPad(id, 'full', true)
     view.reset(state)
@@ -50,11 +63,11 @@ function preview() {
 
 /** Starts the chosen mission, or lets the autopilot fly it up to a phase and starts there. */
 function play(phase?: string) {
-  const { id, part, assisted } = choice()
-  state = startOf(id, part, assisted)
+  const { id, part, assisted, from, only } = choice()
+  state = startOf(id, part, assisted, from, only)
   state.auto = auto
   if (phase) fly(state, (s) => phaseName(s) === phase)
-  const phases = phasesOf(part)
+  const phases = phasesOf(state)
   jump.replaceChildren(...(phases.length < 2 ? [] : phases).map((name) => {
     const b = document.createElement('button')
     b.type = 'button'
@@ -257,7 +270,8 @@ function frame(now: number) {
   const dt = Math.max(0, (now - last) / 1000)
   last = now
   let passed = 0
-  const warp = () => auto ? 1 : timeWarp(state) // autopilot keeps to the chosen speed
+  const short = lengths.value === 'short'
+  const warp = () => auto && !short ? 1 : timeWarp(state, short) // autopilot keeps to the chosen speed
   if (playing && !paused.open && !state.result) {
     const separated = state.upper !== null
     const { pairs, phase, id } = state

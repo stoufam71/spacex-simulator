@@ -1,28 +1,23 @@
 import { guide } from './guidance.ts'
 import { engineLayout } from './rockets.ts'
-import { baseY, CLIMB_PROP, missLimit, ORBIT_SPEED, PAIRS, returning, speed, type Part, type State } from './sim.ts'
+import { baseY, CLIMB_PROP, legOf, LEGS, missLimit, ORBIT_SPEED, PAIRS, returning, speed, type Leg, type State } from './sim.ts'
 import { VEHICLES } from './vehicles.ts'
 
 export const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T
 
-const PHASES = { pad: 'On the pad', ascent: 'Ascent', staging: 'Stage separation', boostback: 'Boostback', descent: 'Descent', landing: 'Landing', orbit: 'In orbit', deploy: 'Satellite release', deorbit: 'Deorbit burn', climb: 'Climb to orbit' }
+export const LEG_NAMES: Record<Leg, string> = {
+  ascent: 'Ascent', boostback: 'Boostback', descent: 'Descent', landing: 'Landing', climb: 'Climb to orbit',
+  satellites: 'Satellite release', deorbit: 'Deorbit burn', entry: 'Re-entry', flop: 'Belly flop',
+}
+const PAD = 'On the pad', STAGING = 'Stage separation', ORBIT = 'In orbit'
 
 export const phaseName = (s: State) =>
-  s.id === 'ship' && s.phase === 'descent' ? (s.y > 20_000 ? 'Re-entry' : 'Belly flop') : PHASES[s.phase]
+  s.phase === 'pad' ? PAD : s.phase === 'staging' ? STAGING : s.phase === 'orbit' ? ORBIT : LEG_NAMES[legOf(s)]
 
-/** The names of the phases a mission goes through, in order. */
-export function phasesOf(part: Part) {
-  const all = Object.values(PHASES).slice(0, 6)
-  const space = [PHASES.orbit, PHASES.deploy, PHASES.deorbit]
-  const home = ['Re-entry', 'Belly flop', PHASES.landing]
-  return part === 'full' ? all
-    : part === 'ascent' ? all.slice(0, 3)
-    : part === 'boostback' ? [PHASES.boostback]
-    : part === 'descent' ? [PHASES.descent, PHASES.landing]
-    : part === 'final' ? [PHASES.landing]
-    : part === 'deploy' ? [...space, ...home]
-    : part === 'launch' ? [...all.slice(0, 3), PHASES.climb, ...space, ...home]
-    : home
+/** The names of the phases a flight goes through, in order. */
+export function phasesOf({ part, from, only }: State) {
+  const legs = only ? [from] : LEGS[part].slice(LEGS[part].indexOf(from))
+  return legs.flatMap((leg) => leg === 'ascent' ? [PAD, LEG_NAMES.ascent, STAGING] : leg === 'satellites' ? [ORBIT, LEG_NAMES.satellites] : LEG_NAMES[leg])
 }
 const SVG = 'http://www.w3.org/2000/svg'
 const degrees = 180 / Math.PI

@@ -3,7 +3,7 @@
 import { deg, VEHICLES, type VehicleId } from './vehicles.ts'
 import {
   airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, canSeparate, DT, dynamicPressure, fullThrust, gravity, mass,
-  DEORBIT_REACH, DEORBIT_TOLERANCE, DEPLOY_TILT, EARTH, ORBIT_HEIGHT, ORBIT_SPEED, inOrbit, linedUp, onEntry, onOrbit, onPad, pairReady, SAFE_SPIN, speed, step, type Input, type Part, type State,
+  DEORBIT_REACH, DEORBIT_TOLERANCE, DEPLOY_TILT, EARTH, ORBIT_HEIGHT, ORBIT_SPEED, inOrbit, LEGS, legOf, linedUp, onEntry, onOrbit, onPad, pairReady, SAFE_SPIN, speed, step, type Input, type Part, type State,
 } from './sim.ts'
 
 export interface Guide {
@@ -255,20 +255,16 @@ export function fly(s: State, until: (s: State) => boolean = () => false, maxTim
 
 const starts = new Map<string, State>()
 
-/** The state a part begins with, taken from a flight the pilot flew from the pad. */
-export function startOf(id: VehicleId, part: Part, assisted: boolean): State {
-  if (part === 'return') return onEntry(assisted)
-  if (part === 'deploy') return onOrbit(assisted)
-  if (part === 'full' || part === 'ascent' || part === 'launch') return onPad(id, part, assisted)
-  const key = `${id}-${part}`
-  if (!starts.has(key)) {
-    const v = VEHICLES[id]
-    const from = part === 'boostback' ? onPad(id, 'full', true) : startOf(id, part === 'final' ? 'descent' : 'boostback', true)
-    from.part = 'full'
-    starts.set(key, fly(from, (s) =>
-      part === 'boostback' ? s.phase === 'boostback'
-      : part === 'descent' ? s.phase === 'descent' && s.vy < 0 && s.y < 80_000
-      : s.phase === 'landing' && baseY(s) < v.landingAltitude - 1000))
-  }
-  return { ...structuredClone(starts.get(key)!), part, assisted }
+/** The state a leg of a mission begins with, taken from a flight the pilot flew up to there. */
+export function startOf(id: VehicleId, part: Part, assisted: boolean, from = LEGS[part][0], only = false): State {
+  const key = `${id}-${part}-${from}`
+  if (!starts.has(key)) starts.set(key,
+    from === 'ascent' ? onPad(id, part, true)
+    : from === 'satellites' ? onOrbit(true)
+    : from === 'entry' ? onEntry(true)
+    : fly(startOf(id, part, true, LEGS[part][LEGS[part].indexOf(from) - 1]), (s) => legOf(s) === from && (
+      from === 'descent' ? s.vy < 0 && s.y < 80_000
+      : from === 'landing' && s.id !== 'ship' ? baseY(s) < VEHICLES[id].landingAltitude - 1000
+      : true)))
+  return { ...structuredClone(starts.get(key)!), part, assisted, from, only }
 }
