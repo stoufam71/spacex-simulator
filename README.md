@@ -2,6 +2,15 @@
 
 A 3D rocket game for the browser. Launch a Falcon 9 or a Super Heavy + Starship, separate the stages, turn the booster around and bring it home: on its legs for Falcon 9, or into the tower's arms for Super Heavy.
 
+**[Play it in your browser](https://stoufam71.github.io/spacex-simulator/)**
+
+![A Falcon 9 booster turning around just after stage separation](docs/separation.jpg)
+
+| | |
+|---|---|
+| ![Super Heavy and Starship lifting off](docs/liftoff.jpg) | ![Falcon 9 landing on its legs](docs/landing.jpg) |
+| ![Super Heavy coming down between the tower arms](docs/catch.jpg) | ![Starship glowing during re-entry](docs/reentry.jpg) |
+
 Fan-made. Not affiliated with SpaceX.
 
 ## Run it
@@ -23,6 +32,8 @@ Then open the address it prints, usually http://localhost:5173/.
 | `npm run preview` | Serves the finished game from `dist/` |
 
 `dist/` is a static site, so any web host can serve it. It expects to be at the root of a domain. For a subfolder, build with `npm run build -- --base=./`.
+
+Every push to `main` runs the tests and publishes the game to GitHub Pages (`.github/workflows/pages.yml`).
 
 ## Controls
 
