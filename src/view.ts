@@ -156,7 +156,7 @@ export class View {
       const inner = falcon ? new THREE.Color(5.2, 3.3, 1.5) : new THREE.Color(3.9, 3.1, 4.8)
       const outer = falcon ? new THREE.Color(2.6, 0.75, 0.13) : new THREE.Color(1.9, 0.62, 0.95)
       const plume = new Plume(this.noise, inner, outer)
-      const upperPlume = falcon ? new Plume(this.noise, new THREE.Color(1.5, 1.35, 1.25), new THREE.Color(0.5, 0.45, 0.6), 1) : new Plume(this.noise, inner, outer, 1) // pale and thin in vacuum
+      const upperPlume = falcon ? new Plume(this.noise, new THREE.Color(1.5, 1.35, 1.25), new THREE.Color(0.5, 0.45, 0.6)) : new Plume(this.noise, inner, outer) // pale and thin in vacuum
       upperPlume.group.position.y = rocket.upperNozzle.y
       rocket.booster.add(plume.group)
       rocket.upper.add(upperPlume.group)

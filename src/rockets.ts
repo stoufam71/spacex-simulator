@@ -1,7 +1,7 @@
 // Rocket models, built from code. A model's origin is the bottom of the booster, +y points to the nose.
 import * as THREE from 'three'
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
-import { inOrbit, type State } from './sim.ts'
+import { inOrbit, upperPower, type State } from './sim.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
 
 /** Engine positions in metres, ordered so the first n are the ones lit when n engines burn. */
@@ -373,6 +373,13 @@ export function buildRocket(id: VehicleId): Rocket {
   const at = new THREE.Matrix4()
   glows.frustumCulled = false
   booster.add(glows)
+  // The upper stage's engines glow one by one too. Falcon's single big bell only glows deep inside
+  const upperGlow = new THREE.MeshBasicMaterial({ color: 0xffffff })
+  const upperPlaces = small ? [[0, 0]] : engineLayout('ship')
+  const upperGlows = new THREE.InstancedMesh(new THREE.CircleGeometry(small ? 0.5 : er * 0.9, 20).rotateX(Math.PI / 2), upperGlow, upperPlaces.length)
+  upperPlaces.forEach(([x, z], i) => upperGlows.setMatrixAt(i, at.makeTranslation(x, L + (small ? -2.2 : SHIP_EXIT + 0.06), z)))
+  upperGlows.frustumCulled = false
+  upper.add(upperGlows)
   if (id !== 'ship') addEngines(booster, small ? 'merlin' : 'raptor', layout, 0)
 
   /** A pivot on the hull whose local +x points away from the rocket. */
@@ -489,6 +496,8 @@ export function buildRocket(id: VehicleId): Rocket {
       if (s.upper) place(upper, s.upper.x, s.upper.y, s.upper.tilt)
       else place(upper, s.x, s.y, s.tilt)
 
+      upperGlow.color.copy(glowColor).multiplyScalar(upperPower(s) * 4)
+      upperGlows.visible = upperPower(s) > 0.02
       const power = s.result ? 0 : s.power
       glowMaterial.color.copy(glowColor).multiplyScalar(power * 4 + 0.02)
       layout.forEach(([x, z], i) => {
