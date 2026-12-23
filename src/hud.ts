@@ -1,11 +1,25 @@
 import { guide } from './guidance.ts'
 import { engineLayout } from './rockets.ts'
-import { baseY, missLimit, returning, speed, type State } from './sim.ts'
+import { baseY, missLimit, returning, speed, type Part, type State } from './sim.ts'
 import { VEHICLES } from './vehicles.ts'
 
 export const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T
 
 const PHASES = { pad: 'On the pad', ascent: 'Ascent', staging: 'Stage separation', boostback: 'Boostback', descent: 'Descent', landing: 'Landing' }
+
+export const phaseName = (s: State) =>
+  s.id === 'ship' && s.phase === 'descent' ? (s.y > 20_000 ? 'Re-entry' : 'Belly flop') : PHASES[s.phase]
+
+/** The names of the phases a mission goes through, in order. */
+export function phasesOf(part: Part) {
+  const all = Object.values(PHASES)
+  return part === 'full' ? all
+    : part === 'ascent' ? all.slice(0, 3)
+    : part === 'boostback' ? [PHASES.boostback]
+    : part === 'descent' ? [PHASES.descent, PHASES.landing]
+    : part === 'final' ? [PHASES.landing]
+    : ['Re-entry', 'Belly flop', PHASES.landing]
+}
 const SVG = 'http://www.w3.org/2000/svg'
 const degrees = 180 / Math.PI
 
@@ -53,7 +67,7 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   const height = baseY(s) - (returning(s) ? v.target.y : v.launchBase)
   const home = returning(s)
 
-  text('phase', s.id === 'ship' && s.phase === 'descent' ? (s.y > 20_000 ? 'Re-entry' : 'Belly flop') : PHASES[s.phase])
+  text('phase', phaseName(s))
   text('clock', `T+${Math.floor(s.t / 60)}:${String(Math.floor(s.t % 60)).padStart(2, '0')}`)
   text('warp', warp * speedUp > 1 ? `${warp * speedUp}x speed` : '')
   text('camera', camera)

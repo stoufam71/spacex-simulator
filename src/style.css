@@ -152,7 +152,10 @@ h2 { font-size: 28px; line-height: 1.15; }
 #return small { margin-left: 10px; }
 #auto { position: fixed; z-index: 5; top: 56px; left: 24px; padding: 6px 12px; border-radius: 6px; background: var(--hot); color: #1a0f04; border: 0; font-weight: 700; }
 #flight { pointer-events: auto; touch-action: manipulation; }
+#jump { position: fixed; z-index: 5; top: 96px; left: 24px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--glass); color: #fff; font: inherit; }
+#jump option { background: #0b1016; }
 .touch #auto { min-height: 44px; padding: 0 16px; }
+.touch #jump { top: 108px; min-height: 44px; }
 @media (max-height: 800px) {
   #setup { gap: 8px; padding-block: 8px; }
   h1 { font-size: 30px; }
@@ -218,6 +221,7 @@ h2 { font-size: 28px; line-height: 1.15; }
   #pads .throttle button { width: 64px; height: 50px; font-size: 22px; }
   #pads button.go { width: 84px; height: 108px; font-size: 17px; }
   .touch #auto { top: 48px; left: max(20px, env(safe-area-inset-left)); }
+  .touch #jump { top: 98px; left: max(20px, env(safe-area-inset-left)); }
 }
 
 /* Small phones: the landing point gets a row of its own */

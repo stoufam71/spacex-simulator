@@ -1,7 +1,7 @@
 import { Sound } from './audio.ts'
 import { fly, pilot, startOf } from './guidance.ts'
 import { Hangar, MODELS } from './hangar.ts'
-import { $, forTouch, resetHud, showResult, updateHud } from './hud.ts'
+import { $, forTouch, phaseName, phasesOf, resetHud, showResult, updateHud } from './hud.ts'
 import { airDensity, DT, dynamicPressure, onPad, step, timeWarp, type Input, type Part, type State } from './sim.ts'
 import type { VehicleId } from './vehicles.ts'
 import { CAMERAS, View } from './view.ts'
@@ -12,6 +12,7 @@ const sound = new Sound()
 const setup = $<HTMLFormElement>('setup')
 const models = $<HTMLFormElement>('models')
 const paused = $<HTMLDialogElement>('paused')
+const jump = $<HTMLSelectElement>('jump')
 const speeds = setup.elements.namedItem('speed') as RadioNodeList // the menu choice is the only copy of the game speed
 const held = new Set<string>()
 const touches = new Map<number, string>() // finger on a flight button: the key it stands for
@@ -47,10 +48,15 @@ function preview() {
   }
 }
 
-function play() {
+/** Starts the chosen mission, or lets the autopilot fly it up to a phase and starts there. */
+function play(phase?: string) {
   const { id, part, assisted } = choice()
   state = startOf(id, part, assisted)
   state.auto = auto
+  if (phase) fly(state, (s) => phaseName(s) === phase)
+  const phases = phasesOf(part)
+  jump.replaceChildren(new Option('Jump to phase', ''), ...phases.map((name) => new Option(name)))
+  jump.disabled = phases.length < 2
   letGo()
   engineKey = wasUrgent = false
   playing = true
@@ -141,8 +147,9 @@ models.addEventListener('submit', (e) => e.preventDefault())
 setup.addEventListener('submit', (e) => { e.preventDefault(); play() })
 setup.addEventListener('change', preview)
 $('resume').addEventListener('click', () => { paused.close(); sound.start() }) // iPads and phones stop the sound when you switch apps
-$('retry-paused').addEventListener('click', play)
-$('again').addEventListener('click', play)
+$('retry-paused').addEventListener('click', () => play())
+$('again').addEventListener('click', () => play())
+jump.addEventListener('change', () => { jump.blur(); play(jump.value) })
 $('quit').addEventListener('click', toMenu)
 $('menu-button').addEventListener('click', toMenu)
 
@@ -153,6 +160,11 @@ addEventListener('keydown', (e) => {
   if (typed === 'AUTO') {
     typed = ''
     return setAuto(!auto)
+  }
+  if (e.target === jump) {
+    if (/^(Arrow|Enter|Space|Tab)/.test(e.code)) return // these work the list, all others go back to the game
+    e.preventDefault()
+    jump.blur()
   }
   if (looking && e.code === 'Escape') look(false)
   if (!playing) return
@@ -276,6 +288,7 @@ function frame(now: number) {
   sound.update(state.power, Math.sqrt(state.engines), airDensity(state.y) / 1.225, dynamicPressure(state), !playing || paused.open || state.result !== null)
   document.body.classList.toggle('chasing', chasing())
   $('tap-view').hidden = !chasing() || !view.turned
+  jump.hidden = !auto || !playing || jump.disabled
   if (looking) view.renderHangar(hangar, dt)
   else view.render(state, dt, passed, playing ? CAMERAS[camera] : 'Menu')
 }
