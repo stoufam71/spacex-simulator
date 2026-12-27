@@ -488,7 +488,8 @@ export function buildRocket(id: VehicleId, lander = false): Rocket {
   const legs: { hinge: THREE.Object3D; strut: THREE.Object3D }[] = []
   let flaps: Flap[] = []
   let ship: Ship | null = null
-  let stand: ((open: number) => void) | null = null // the lander's legs
+  let stand: ((open: number, landed: number) => void) | null = null // the lander's legs and elevator
+  let landedFor = 0 // seconds
   let spread = 0 // how far the ship's flaps are out, 0 to 1
   let finTurn = 0
   let deploy = 0
@@ -645,7 +646,7 @@ export function buildRocket(id: VehicleId, lander = false): Rocket {
     lines.push(box(0.4, 31.5, 0.7).translate(-r, 52.2, 0).toNonIndexed()) // raceway
     add(booster, mergeGeometries(lines), plain)
 
-    if (lander) buildLander(upper, r, L)(0)
+    if (lander) buildLander(upper, r, L)(0, 0)
     else flaps = buildShip(upper, r, L).flaps
   }
 
@@ -699,7 +700,8 @@ export function buildRocket(id: VehicleId, lander = false): Rocket {
       const down = (s.upper && s.phase === 'landing' && s.y < 700) || (s.phase === 'touchdown' && s.y < 1200) ? 1 : 0
       deploy = dt === 0 || s.t === 0 ? down : Math.max(0, Math.min(1, deploy + (down ? dt / 2 : -1)))
       const ease = deploy * deploy * (3 - 2 * deploy)
-      stand?.(ease)
+      landedFor = landed ? landedFor + dt : 0
+      stand?.(ease, landedFor)
       for (const { hinge, strut } of legs) {
         const a = ease * LEG.open
         hinge.rotation.z = -a

@@ -19,6 +19,8 @@ const bell = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.5, m
 const BAND = { low: 30.85, high: 32.85 } // the black band with the landing engines
 const LIFT = 0 // degrees around the hull: the elevator. The cameras look from about 18, as in SpaceX's pictures
 const LEG = { out: 3.45, down: VEHICLES.hls.target.y, joint: 1.55 } // the feet stand this far outside and below the hull; the braces meet the leg this far above its tip
+const HATCH = { low: 34.1, high: 36.7, wide: 37, out: 3.7 } // the door is this many degrees wide and slides this far out
+const CAGE = { wide: 2.6, high: 2.2, deep: 3 } // the elevator
 const SMALL = Array.from({ length: 18 }, (_, i) => LIFT + 30 + Math.floor(i / 3) * 60 + ((i % 3) - 1) * 12) // degrees around the hull: landing engines in six groups of three
 
 /** Puts a part on the hull, `angle` degrees from the side that faces the camera. */
@@ -68,7 +70,7 @@ function opening(o: Hole, from: number, to: number) {
   const build = (rows: number, at: (k: number, c: number, s: number) => [angle: number, y: number, inward: number, up: number], shade?: (k: number) => number) => {
     const position: number[] = [], normal: number[] = [], color: number[] = [], index: number[] = []
     for (let k = 0; k <= rows; k++) for (let i = 0; i <= N; i++) {
-      const [angle, y, inward, up] = at(k, Math.cos((i / N) * Math.PI * 2), Math.sin((i / N) * Math.PI * 2))
+      const [angle, y, inward, up] = at(k, Math.cos(((i % N) / N) * Math.PI * 2), Math.sin(((i % N) / N) * Math.PI * 2)) // i % N: the last point is exactly the first
       const a = o.angle * deg + angle, r = radiusAt(y) - inward, slope = (radiusAt(y - 0.05) - radiusAt(y + 0.05)) / 0.1
       position.push(Math.sin(a) * r, y + up, Math.cos(a) * r)
       normal.push(...new THREE.Vector3(Math.sin(a), slope, Math.cos(a)).normalize().toArray())
@@ -155,12 +157,12 @@ function makeSkins() {
     map.repeat.x = Math.round((4 * QUARTER) / wide)
     return map
   }
-  const hatch = picture(2.9, 2.4, (c) => {
+  const hatch = picture(2.9, 2.6, (c) => {
     c.fillStyle = '#e9eae9'
-    c.fillRect(0, 0, 2.9, 2.4)
+    c.fillRect(0, 0, 2.9, 2.6)
     c.strokeStyle = '#8d9094'
     c.lineWidth = 0.04
-    c.strokeRect(0.02, 0.02, 2.86, 2.36)
+    c.strokeRect(0.02, 0.02, 2.86, 2.56)
     // The flag
     c.fillStyle = '#f4f4f4'
     c.fillRect(1.1, 1.45, 0.7, 0.38)
@@ -211,8 +213,79 @@ function makeSkins() {
 const turned = (parts: [r0: number, r1: number, y0: number, y1: number][], segments = 28) =>
   mergeGeometries(parts.map(([r0, r1, y0, y1]) => tube(r0, y1 - y0, r1, segments).translate(0, (y0 + y1) / 2, 0)))
 
-/** Builds the lander on `group`, standing on y = L. Returns what moves the legs: 0 folded, 1 out. */
-export function buildLander(group: THREE.Group, r: number, L: number): (open: number) => void {
+/** A square bar between two points. */
+function bar(a: [number, number, number], b: [number, number, number], thick = 0.06) {
+  const from = new THREE.Vector3(...a), way = new THREE.Vector3(...b).sub(from)
+  const middle = from.addScaledVector(way, 0.5)
+  return box(thick, way.length(), thick).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, way.normalize())).translate(middle.x, middle.y, middle.z)
+}
+
+/** The hatch's door on its two beams, and the elevator cage that hangs under them. Returns what moves them, by the seconds since touchdown. */
+function buildElevator(group: THREE.Group, r: number, L: number, face: THREE.Material) {
+  const lift = new THREE.Group()
+  lift.position.y = L
+  lift.rotation.y = LIFT * deg // its own +z points out
+  group.add(lift)
+  const { low, high, wide, out } = HATCH, thick = 0.12
+
+  // The room behind the hatch. Only its inner faces show
+  add(lift, box(3, high - low + 0.2, 3.35), new THREE.MeshStandardMaterial({ color: 0x54575b, emissive: 0x0b0c0d, roughness: 0.9, side: THREE.BackSide }), 0, (low + high) / 2, 2.475)
+
+  const door = new THREE.Group()
+  lift.add(door)
+  add(door, sheet(low, high, 0, wide, 0.012), face)
+  const edge = (a: [number, number], b: [number, number]) => new THREE.LatheGeometry([new THREE.Vector2(...a), new THREE.Vector2(...b)], 12, (-wide / 2) * deg, wide * deg)
+  add(door, mergeGeometries([
+    edge([r - thick, low], [r, low]), edge([r, high], [r - thick, high]), edge([r - thick, high], [r - thick, low]),
+    ...[-1, 1].map((side) => onHull(box(0.03, high - low, thick), r - thick / 2, (side * (wide - 0.4)) / 2, (low + high) / 2)),
+  ]), paint)
+  const beams = out + 1.4
+  add(door, mergeGeometries([-0.5, 0.5].map((x) => box(0.16, 0.24, beams).translate(x, high - 0.2, r - thick - beams / 2))), line)
+
+  // The cage: y = 0 is its floor, z = 0 its middle. Open toward the hull and at the front
+  const cage = new THREE.Group()
+  lift.add(cage)
+  const X = CAGE.wide / 2, Z = CAGE.deep / 2, H = CAGE.high, rail = H * 0.57
+  add(cage, mergeGeometries([
+    ...[-X, X].flatMap((x) => [
+      bar([x, 0, Z], [x, H, Z], 0.09), bar([x, 0, -Z], [x, H, -Z], 0.09), bar([x, H, -Z], [x, H, Z], 0.12), bar([x, rail, -Z], [x, rail, Z]),
+      bar([x, 0.2, -Z], [x, rail, Z], 0.05), bar([x, rail, -Z * 0.3], [x, 0.2, Z * 0.7], 0.05),
+      box(0.05, 0.26, CAGE.deep).translate(x, 0.13, 0),
+    ]),
+    ...[-Z, Z].map((z) => bar([-X, H, z], [X, H, z], 0.1)),
+    box(CAGE.wide, 0.04, CAGE.deep).translate(0, H, 0),
+  ]), paint)
+  add(cage, mergeGeometries([-X, X].map((x) => new ConvexGeometry([-0.02, 0.02].flatMap((d) => [ // the solid part of each side, wider at the foot
+    new THREE.Vector3(x + d, 0, -Z), new THREE.Vector3(x + d, H, -Z), new THREE.Vector3(x + d, H, -Z + 0.55), new THREE.Vector3(x + d, 0, -Z + 1.15),
+  ])))), paint)
+  add(cage, box(CAGE.wide, 0.05, CAGE.deep), dark, 0, 0.03)
+  const rails = new THREE.Group() // hand rails and a ramp that slide out at the front
+  rails.position.z = Z
+  cage.add(rails)
+  add(rails, mergeGeometries([-X + 0.08, X - 0.3].flatMap((x) => [
+    bar([x, 0, 0.05], [x, 1.1, 0.05], 0.045), bar([x, 1.1, 0.05], [x, 0.85, 1], 0.045), bar([x, 0.85, 1], [x, 0, 1], 0.045), bar([x, 0.02, 0.05], [x, 0.02, 1], 0.045),
+  ])), paint)
+  add(rails, box(CAGE.wide - 0.4, 0.03, 1), dark, -0.11, 0.015, 0.5)
+
+  const cables = [{ z: Z * 0.75, w: 0.04 }, { z: -Z * 0.75, w: 0.02 }].map(({ z, w }) => ({ z, cable: add(lift, tube(w, 1, w, 8), paint) }))
+  const ease = (t: number) => THREE.MathUtils.smoothstep(t, 0, 1)
+  return (seconds: number) => {
+    const slide = ease((seconds - 1.5) / 2.5), down = ease((seconds - 4) / 7), ramp = ease((seconds - 11) / 1)
+    const hung = low + 0.04
+    door.position.z = slide * out
+    cage.position.set(0, hung - down * (hung + LEG.down - 0.02), r + 0.25 + Z - (1 - slide) * out)
+    rails.scale.z = Math.max(0.001, ramp)
+    rails.visible = ramp > 0
+    for (const { z, cable } of cables) {
+      const at = cage.position.z + z
+      stretch(cable, new THREE.Vector3(0, high - 0.3, at), new THREE.Vector3(0, cage.position.y + H, at))
+      cable.visible = down > 0
+    }
+  }
+}
+
+/** Builds the lander on `group`, standing on y = L. Returns what moves the legs, 0 folded and 1 out, and the elevator, by the seconds since touchdown. */
+export function buildLander(group: THREE.Group, r: number, L: number): (open: number, landed: number) => void {
   const skin = (skins ??= makeSkins())
   const strip = 17 // degrees: the elevator's track
 
@@ -223,13 +296,15 @@ export function buildLander(group: THREE.Group, r: number, L: number): (open: nu
   const high = belt(39.5, 41.1, windows, LIFT - 180, LIFT + 180)
   const panes = windows.map((o) => opening({ ...o, w: 0.222, h: 0.657, deep: 0.035 }, 39.5, 41.1).end)
   const band = belt(BAND.low, BAND.high, [...engines, ...blue], LIFT + strip / 2, LIFT + 360 - strip / 2)
+  const middle = (HATCH.low + HATCH.high) / 2, tall = HATCH.high - HATCH.low
+  const hatch = belt(middle - 1.55, middle + 1.55, [{ angle: LIFT, cell: 42, w: ((HATCH.wide - 0.6) / 2) * deg * r, h: tall / 2 - 0.02, square: 24, deep: 0.3, rise: 0, shade: [0.5, 0.2] }], LIFT - 180, LIFT + 180)
   const around = (from: number, to: number) => sheet(from, to, 0, 360)
   add(group, mergeGeometries([
-    around(0, BAND.low), sheet(BAND.low, BAND.high, LIFT, strip), around(BAND.high, 39.51), ...high.skin,
+    around(0, BAND.low), sheet(BAND.low, BAND.high, LIFT, strip), around(BAND.high, middle - 1.54), ...hatch.skin, around(middle + 1.54, 39.51), ...high.skin,
   ]), paint, 0, L)
   add(group, lathe(shipHull(41.09, 52)), paint, 0, L)
   add(group, mergeGeometries(band.skin), black, 0, L)
-  add(group, mergeGeometries([...high.walls, ...band.walls]), inside, 0, L)
+  add(group, mergeGeometries([...high.walls, ...band.walls, ...hatch.walls]), inside, 0, L)
   add(group, mergeGeometries(band.ends.slice(0, SMALL.length)), new THREE.MeshBasicMaterial({ color: 0x030304 }), 0, L)
   add(group, mergeGeometries(band.ends.slice(SMALL.length)), glow, 0, L)
   add(group, mergeGeometries(high.ends), new THREE.MeshStandardMaterial({ color: 0x4a4c50, roughness: 0.7 }), 0, L)
@@ -239,15 +314,15 @@ export function buildLander(group: THREE.Group, r: number, L: number): (open: nu
   const bells = SMALL.map((angle) => onHull(new THREE.CylinderGeometry(0.1, 0.3, 0.6, 24, 1, true).rotateX(-0.559), r - 0.45, angle, 32.57))
   add(group, mergeGeometries(bells), bell, 0, L)
 
-  // The elevator's rails, the hatch and the outline of the cargo door
-  add(group, mergeGeometries([-1, 1].map((side) => onHull(box(0.045, 34.2, 0.1), r, LIFT + (side * strip) / 2, 17.1))), line, 0, L).castShadow = false
-  add(group, sheet(34.2, 36.6, LIFT, 37, 0.012), skin.hatch, 0, L)
+  // The elevator, its rails on the hull and the outline of the cargo door
+  add(group, mergeGeometries([-1, 1].map((side) => onHull(box(0.045, 34, 0.1), r, LIFT + (side * strip) / 2, 17))), line, 0, L).castShadow = false
+  const elevator = buildElevator(group, r, L, skin.hatch)
   add(group, sheet(2.1, 3, LIFT + 3, 20.4, 0.012), skin.mark, 0, L)
   add(group, mergeGeometries(outline(36.75, 38.1, LIFT + 52, 38)), line, 0, L)
 
   // Lamps, flush with the hull, and their light on it
   add(group, mergeGeometries([sheet(37.62, 37.69, LIFT, 3, 0.012), ...[0, 90, 180, 270].map((a) => sheet(7.8, 7.96, LIFT + a, 10.5, 0.012))]), lamp, 0, L)
-  add(group, mergeGeometries([sheet(36.6, 37.6, LIFT, 30, 0.014), ...[0, 90, 180, 270].map((a) => sheet(4.3, 7.8, LIFT + a, 38, 0.014))]), skin.beam, 0, L)
+  add(group, mergeGeometries([sheet(36.72, 37.6, LIFT, 30, 0.014), ...[0, 90, 180, 270].map((a) => sheet(4.3, 7.8, LIFT + a, 38, 0.014))]), skin.beam, 0, L)
 
   // Black foot with a tall panel behind each leg
   add(group, sheet(0, 8, LIFT + 180, 360, 0.012), skin.foot, 0, L)
@@ -276,7 +351,8 @@ export function buildLander(group: THREE.Group, r: number, L: number): (open: nu
     const foot = add(leg, turned([[0.84, 1, 0, 0.1], [1, 1, 0.1, 0.13], [0.16, 0.1, 0.13, 0.24]], 48), strut)
     return { upper, lower, braces, foot }
   })
-  return (open) => {
+  return (open, landed) => {
+    elevator(landed)
     const top = new THREE.Vector3(r + 0.42, 6.65, 0)
     const tip = new THREE.Vector3(r + 0.36 + open * (LEG.out - 0.36), 1.25 - open * (1.25 + LEG.down - 0.2), 0)
     const way = tip.clone().sub(top).normalize()

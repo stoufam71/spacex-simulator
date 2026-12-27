@@ -66,6 +66,7 @@ export class Hangar {
     const height = stack ? rocket.stackLength : VEHICLES[id].length
     Object.assign(state, { x: 0, y: VEHICLES[id].ref - height / 2, tilt: 0, spin: 0, power: 0 }) // centred on the middle of the model
     if (!stack) state.phase = id === 'ship' ? 'descent' : id === 'hls' ? 'touchdown' : 'landing'
+    if (id === 'hls') state.result = { ok: true, title: '', reason: '', score: 0, lines: [] } // standing on the Moon, so the hatch opens
     this.shown = { rocket, state, height }
     this.controls.enabled = true
     this.reset()
