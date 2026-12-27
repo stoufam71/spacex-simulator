@@ -1,7 +1,7 @@
 // Rocket data: rounded public figures, adjusted where the game plays better.
 // Units are SI: metres, kilograms, newtons, radians.
 
-export type VehicleId = 'falcon' | 'starship' | 'ship' // starship is the full stack, ship is the upper stage coming home alone
+export type VehicleId = 'falcon' | 'starship' | 'ship' | 'hls' // starship is the full stack, ship is the upper stage coming home alone, hls is the one for the Moon
 
 export const deg = Math.PI / 180
 
@@ -110,6 +110,18 @@ VEHICLES.ship = {
   loadLimit: 54_000_000, // here: heating (dynamic pressure x speed) with the belly facing the airflow, W/m²
   landingAltitude: 2_500,
   target: { x: 0, y: ARMS_Y + 0.35 - 38.9 }, // hangs from its catch pins
+}
+
+// The lander: no flaps, no tiles, and legs instead of catch pins. It never flies through air.
+VEHICLES.hls = {
+  ...VEHICLES.ship,
+  name: 'Starship HLS',
+  prop: 640_000, // after refuelling
+  reserve: 0,
+  isp: 355,
+  control: { rcs: 0.07, gimbal: 0.2, fins: 0 },
+  target: { x: 0, y: 2 }, // the feet reach 2 m below the hull
+  limits: { sink: 3, drift: 1.5, tilt: 6 * deg, miss: 40 },
 }
 
 export const COAST_X = 700 // east of this line is ocean

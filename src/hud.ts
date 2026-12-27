@@ -1,5 +1,6 @@
 import { guide } from './guidance.ts'
 import { engineLayout } from './rockets.ts'
+import { DOCK_SPEED, fromDepot, inLowOrbit, LOW, MOON_TOLERANCE, orbitOf, PORT } from './moon.ts'
 import { baseY, CLIMB_PROP, legOf, LEGS, missLimit, ORBIT_SPEED, PAIRS, returning, speed, type Leg, type State } from './sim.ts'
 import { VEHICLES } from './vehicles.ts'
 
@@ -8,6 +9,7 @@ export const $ = <T extends Element = HTMLElement>(id: string) => document.getEl
 export const LEG_NAMES: Record<Leg, string> = {
   ascent: 'Ascent', boostback: 'Boostback', descent: 'Descent', landing: 'Landing', climb: 'Climb to orbit',
   satellites: 'Satellite release', deorbit: 'Deorbit burn', entry: 'Re-entry', flop: 'Belly flop',
+  refuel: 'Refuelling', tli: 'Moon burn', capture: 'Lunar orbit burn', braking: 'Braking burn', touchdown: 'Moon landing',
 }
 const PAD = 'On the pad', STAGING = 'Stage separation', ORBIT = 'In orbit'
 
@@ -31,7 +33,7 @@ function text(id: string, value: string) {
 }
 /** Names the on-screen buttons instead of the keys on a touch screen. */
 export const forTouch = (hint: string) => !document.body.classList.contains('touch') ? hint : hint
-  .replace('Press Space', `Tap ${$('main-key').textContent}`).replace('A and D', '← and →').replace(/\b(Hold|hold) S\b/, '$1 ↓').replace('Hold A', 'Hold ←').replace('Hold D', 'Hold →')
+  .replace('Press Space', `Tap ${$('main-key').textContent}`).replace('A and D', '← and →').replace(/\b(Hold|hold) S\b/, '$1 ↓').replace(/\b(Hold|hold) W\b/, '$1 ↑').replace('Hold A', 'Hold ←').replace('Hold D', 'Hold →')
 const turn = (id: string, radians: number) => $(id).setAttribute('transform', `rotate(${(radians * degrees).toFixed(1)})`)
 
 for (let a = 0; a < 360; a += 30) {
@@ -56,7 +58,6 @@ export function resetHud(s: State) {
     return c
   }))
   $('reserve').style.left = `${(100 * VEHICLES[s.id].reserve) / VEHICLES[s.id].prop}%`
-  text('goal-name', s.id === 'falcon' ? 'Pad' : 'Tower arms')
 }
 
 /** Returns true while the cue asks for a key press. */
@@ -67,7 +68,8 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   const home = returning(s)
 
   text('phase', phaseName(s))
-  text('clock', `T+${Math.floor(s.t / 60)}:${String(Math.floor(s.t % 60)).padStart(2, '0')}`)
+  const days = Math.floor(s.t / 86_400), hours = Math.floor(s.t / 3600) % 24
+  text('clock', days ? `T+${days} d ${hours} h ${Math.floor(s.t / 60) % 60} min` : `T+${Math.floor(s.t / 60)}:${String(Math.floor(s.t % 60)).padStart(2, '0')}`)
   text('warp', warp * speedUp > 1 ? `${warp * speedUp}x speed` : '')
   text('camera', camera)
   text('speed-up', `${speedUp}x`)
@@ -78,12 +80,15 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   text('speed', Math.round(speed(s) * 3.6).toLocaleString('en'))
   const km = Math.abs(height) >= 10_000
   text('altitude', km ? (height / 1000).toFixed(1) : Math.max(0, Math.round(height)).toLocaleString('en'))
-  text('altitude-unit', km ? 'km' : home ? (s.id === 'falcon' ? 'm to pad' : 'm to arms') : 'm')
-  text('sink-label', s.vy < 0 ? 'Falling' : 'Climbing')
-  text('sink', Math.abs(s.vy).toFixed(Math.abs(s.vy) < 20 ? 1 : 0))
-  const close = s.phase === 'landing' && height < 150
-  $('sink-box').classList.toggle('good', close && -s.vy <= v.limits.sink)
-  $('sink-box').classList.toggle('bad', close && -s.vy > v.limits.sink + height * 0.4)
+  text('altitude-unit', km ? 'km' : home ? (s.id === 'falcon' ? 'm to pad' : s.id === 'hls' ? 'm' : 'm to arms') : 'm')
+  const nearing = s.phase === 'refuel' ? s.vx - ORBIT_SPEED : null // m/s toward the depot
+  text('sink-label', nearing !== null ? (nearing < -0.05 ? 'Backing off' : 'Closing in') : s.vy < 0 ? 'Falling' : 'Climbing')
+  const rate = Math.abs(nearing ?? s.vy)
+  text('sink', rate.toFixed(rate < 20 ? 1 : 0))
+  const close = (s.phase === 'landing' || s.phase === 'touchdown') && height < 150
+  const docking = nearing !== null && s.docked === 0 && fromDepot(s).gap < 40
+  $('sink-box').classList.toggle('good', close ? -s.vy <= v.limits.sink : docking && nearing <= DOCK_SPEED)
+  $('sink-box').classList.toggle('bad', close ? -s.vy > v.limits.sink + height * 0.4 : docking && nearing > DOCK_SPEED + fromDepot(s).gap * 0.1)
 
   turn('needle', s.tilt)
   turn('want', g.tilt)
@@ -95,14 +100,32 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   const loaded = s.phase === 'orbit' || s.phase === 'deploy'
   $('target-box').style.visibility = home ? 'visible' : 'hidden'
   const climb = s.phase === 'climb'
-  $('target-box').classList.toggle('count', loaded || climb)
-  text('target-label', loaded ? 'Satellites' : climb ? 'Orbital speed' : 'Landing point')
+  const burn = s.phase === 'tli' || s.phase === 'capture'
+  $('target-box').classList.toggle('count', loaded || climb || nearing !== null)
+  text('target-label', loaded ? 'Satellites' : climb ? 'Orbital speed' : nearing !== null ? 'Fuel depot' : s.phase === 'tli' ? 'Path at the Moon' : burn ? 'Lunar orbit' : 'Landing point')
+  text('west', burn ? 'Too slow' : 'West')
+  text('goal-name', s.phase === 'tli' ? 'Moon' : burn ? 'Orbit' : s.id === 'falcon' ? 'Pad' : s.id === 'hls' ? 'Site' : 'Tower arms')
+  text('east', burn ? 'Too fast' : 'East')
   if (climb) {
     text('miss', `${Math.floor((100 * s.vx) / ORBIT_SPEED)}% reached`)
     $('miss').classList.remove('good')
   } else if (loaded) {
     text('miss', `${2 * (PAIRS - s.pairs - s.lost)} of ${2 * PAIRS} released${s.lost ? `, ${2 * s.lost} lost` : ''}`)
     $('miss').classList.toggle('good', s.pairs < PAIRS && !s.lost)
+  } else if (nearing !== null) {
+    const { gap, off } = fromDepot(s)
+    const level = Math.abs(off) <= PORT
+    text('miss', s.docked > 0 ? 'Docked' : `${Math.max(0, gap).toFixed(gap < 10 ? 1 : 0)} m away, ${level ? 'level' : `${Math.abs(off).toFixed(0)} m too ${off < 0 ? 'low' : 'high'}`}`)
+    $('miss').classList.toggle('good', s.docked > 0 || level)
+  } else if (burn) {
+    const off = s.impact, far = Math.abs(off)
+    const { low, high } = orbitOf(s)
+    const on = s.phase === 'tli' ? far < MOON_TOLERANCE : inLowOrbit(s)
+    text('miss', on ? 'On target'
+      : s.phase === 'tli' ? `${Math.round(far / 1000).toLocaleString('en')} km ${off < 0 ? 'short' : 'too far'}`
+      : high === Infinity ? 'Flying past the Moon' : low > LOW ? `Low point ${(low / 1000).toFixed(0)} km` : low > 0 ? `Low point only ${(low / 1000).toFixed(1)} km` : 'Path hits the Moon')
+    $('miss').classList.toggle('good', on)
+    $('impact').style.left = `${50 + 50 * Math.sign(off) * Math.min(1, (far / 4e7) ** 0.3)}%`
   } else if (home) {
     const miss = s.impact - v.target.x
     const far = Math.abs(miss)

@@ -1,9 +1,10 @@
 // What a good pilot would do now. The HUD shows it as cues, the tests fly by it,
 // and the start point of each single part is a flight flown by it.
+import { fromDepot, guideMoon, onDepot, PORT } from './moon.ts'
 import { deg, VEHICLES, type VehicleId } from './vehicles.ts'
 import {
   airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, canSeparate, DT, dynamicPressure, fullThrust, gravity, mass,
-  DEORBIT_REACH, DEORBIT_TOLERANCE, DEPLOY_TILT, EARTH, ORBIT_HEIGHT, ORBIT_SPEED, inOrbit, LEGS, legOf, linedUp, onEntry, onOrbit, onPad, pairReady, SAFE_SPIN, speed, step, type Input, type Part, type State,
+  DEORBIT_REACH, DEORBIT_TOLERANCE, DEPLOY_TILT, EARTH, ORBIT_HEIGHT, ORBIT_SPEED, inOrbit, LEGS, legOf, linedUp, onEntry, onOrbit, onPad, pairReady, pastOrbit, SAFE_SPIN, speed, step, type Input, type Part, type State,
 } from './sim.ts'
 
 export interface Guide {
@@ -34,6 +35,7 @@ export function guide(s: State): Guide {
   const m = mass(s)
   const q = dynamicPressure(s)
 
+  if (pastOrbit(s)) return guideMoon(s, g)
   if (s.phase === 'pad') {
     press(true, s.on ? 'Engines starting' : 'Press Space to launch')
     return g
@@ -216,9 +218,18 @@ function burnHeight(s: State, from: number, to: number, accel: number): number {
   return height
 }
 
+/** Closes in on the depot: level with its port first, then slower and slower. */
+function toDepot(s: State): Input {
+  const { gap, off } = fromDepot(s)
+  const want = Math.abs(off) > PORT * 0.5 && gap < 40 ? 0 : clamp(gap * 0.08, 0.35, 5), rise = clamp(-0.15 * off, -1.5, 1.5)
+  const key = (short: number, dead: number) => (Math.abs(short) > dead ? Math.sign(short) : 0)
+  return { steer: key(want - (s.vx - ORBIT_SPEED), 0.05), throttle: Math.abs(off) > 0.2 || Math.abs(s.vy) > 0.1 ? key(rise - s.vy, 0.05) : 0, engine: false }
+}
+
 /** Turns the guide into the same key presses a player has. */
 export function pilot(s: State): Input {
   const g = guide(s)
+  if (s.phase === 'refuel') return toDepot(s)
   const error = Math.atan2(Math.sin(g.tilt - s.tilt), Math.cos(g.tilt - s.tilt))
   if (autoland(s)) { // smooth part presses, not full ones
     const rate = Math.abs(error) > 0.35 ? 0.55 : 0.25
@@ -228,9 +239,10 @@ export function pilot(s: State): Input {
       engine: g.engine !== s.on,
     }
   }
-  const brake = s.assisted && !inOrbit(s) ? s.spin * 0.25 : (s.spin * Math.abs(s.spin)) / (2 * Math.min(0.2, authority(s))) + s.spin * 0.12
+  const brake = s.assisted && !inOrbit(s) && !pastOrbit(s) ? s.spin * 0.25 : (s.spin * Math.abs(s.spin)) / (2 * Math.min(0.2, authority(s))) + s.spin * 0.12
   const off = error - brake
-  const throttle = s.auto && s.id === 'ship' && !s.on ? -1 // so the flip starts gently
+  const throttle = s.assisted && (s.phase === 'braking' || s.phase === 'touchdown') ? 0 // it sets its own
+    : s.auto && s.id === 'ship' && !s.on ? -1 // so the flip starts gently
     : s.hovering
     ? (g.lined ? -1 : 0) // the hover hold does the rest
     : Math.abs(g.throttle - s.throttle) > 0.025 ? Math.sign(g.throttle - s.throttle) : 0
@@ -262,6 +274,7 @@ export function startOf(id: VehicleId, part: Part, assisted: boolean, from = LEG
     from === 'ascent' ? onPad(id, part, true)
     : from === 'satellites' ? onOrbit(true)
     : from === 'entry' ? onEntry(true)
+    : from === 'refuel' ? onDepot(true)
     : fly(startOf(id, part, true, LEGS[part][LEGS[part].indexOf(from) - 1]), (s) => legOf(s) === from && (
       from === 'descent' ? s.vy < 0 && s.y < 80_000
       : from === 'landing' && s.id !== 'ship' ? baseY(s) < VEHICLES[id].landingAltitude - 1000

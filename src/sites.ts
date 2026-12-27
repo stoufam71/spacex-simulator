@@ -1,5 +1,6 @@
 // Launch sites, landing pad and catch tower. x is east, the camera usually looks from +z.
 import * as THREE from 'three'
+import { buildMoonSite } from './moonScene.ts'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { buildFalconPad } from './falconPad.ts'
 import { buildStarshipPad } from './starshipPad.ts'
@@ -140,6 +141,7 @@ export interface Site {
 }
 
 export function buildSite(id: VehicleId): Site {
+  if (id === 'hls') return buildMoonSite()
   const group = new THREE.Group()
   const v = VEHICLES[id]
   const lights: THREE.Mesh[] = []

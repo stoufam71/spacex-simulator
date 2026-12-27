@@ -2,7 +2,7 @@ import { Sound } from './audio.ts'
 import { fly, pilot, startOf } from './guidance.ts'
 import { Hangar, MODELS } from './hangar.ts'
 import { $, forTouch, LEG_NAMES, phaseName, phasesOf, resetHud, showResult, updateHud } from './hud.ts'
-import { airDensity, DT, dynamicPressure, LEGS, onPad, step, timeWarp, type Input, type Leg, type Part, type State } from './sim.ts'
+import { airAt, DT, dynamicPressure, LEGS, onPad, step, timeWarp, type Input, type Leg, type Part, type State } from './sim.ts'
 import type { VehicleId } from './vehicles.ts'
 import { CAMERAS, View } from './view.ts'
 
@@ -17,6 +17,9 @@ const lengths = setup.elements.namedItem('length') as RadioNodeList
 const speeds = setup.elements.namedItem('speed') as RadioNodeList // the menu choice is the only copy of the game speed
 const held = new Set<string>()
 const touches = new Map<number, string>() // finger on a flight button: the key it stands for
+
+// Shown over the cut to the next scene
+const LATER: Partial<Record<State['phase'], string>> = { refuel: 'Near the fuel depot', tli: 'Tanks full, 45 minutes later', capture: 'Three days later', braking: 'Half an orbit later', descent: 'Half an orbit later' }
 
 let playing = false
 let looking = false // the rocket viewer is open
@@ -51,11 +54,14 @@ function preview() {
   }
   $('legs-note').hidden = range !== 'all'
   $('legs-note').textContent = LEGS[part].map((leg) => LEG_NAMES[leg]).join(', ')
-  $('mode-note').textContent = forTouch(!assisted
+  $('mode-note').textContent = forTouch(part === 'moon'
+    ? assisted ? 'The ship steadies itself and sets its own thrust for the landing. You dock, turn it, and light and cut the engines.' : 'Nothing steadies the rocket, and you set the thrust yourself all the way down to the Moon.'
+    : !assisted
     ? id === 'falcon' ? 'Nothing steadies the rocket. You stop every turn yourself.' : 'Nothing steadies the rocket, and you hold the hover yourself with throttle and tilt.'
     : id === 'falcon' ? 'You light the landing burn, the rocket brakes. Let go of A and D to stop drifting.' : 'You light the landing burn, the rocket brakes and hovers. Let go of A and D to stop, hold S to lower it.') + (lengths.value === 'short' ? ' Short: the quiet parts pass faster.' : '')
-  if (state.id !== id || state.phase !== 'pad' || state.result) {
-    state = onPad(id, 'full', true)
+  const stack = part === 'moon' ? part : 'full' // with the lander on top, or the usual ship
+  if (state.id !== id || state.part !== stack || state.phase !== 'pad' || state.result) {
+    state = onPad(id, stack, true)
     view.reset(state)
   }
 }
@@ -281,8 +287,10 @@ function frame(now: number) {
     }
     if (state.upper && !separated || state.id !== id || state.pairs < pairs && phase === 'deploy') sound.clunk()
     if (state.id !== id) resetHud(state)
-    if (phase === 'deorbit' && state.phase === 'descent')
+    if (state.phase !== phase && (state.phase !== 'descent' || phase === 'deorbit') && LATER[state.phase]) {
+      $('later').textContent = LATER[state.phase]!
       $('later').animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], 2200)
+    }
     const result = state.result as State['result'] // step() may have set it
     if (result) {
       if (result.ok) sound.success()
@@ -295,7 +303,7 @@ function frame(now: number) {
     if (urgent && !wasUrgent) { sound.tone(880); sound.tone(1175, 0.12) }
     wasUrgent = urgent
   }
-  sound.update(state.result ? view.burn : state.power, Math.sqrt(state.engines), airDensity(state.y) / 1.225, state.result ? 0 : dynamicPressure(state), !playing || paused.open)
+  sound.update(state.result ? view.burn : state.power, Math.sqrt(state.engines || 0.5), airAt(state) / 1.225, state.result ? 0 : dynamicPressure(state), !playing || paused.open)
   document.body.classList.toggle('chasing', chasing())
   $('tap-view').hidden = !chasing() || !view.turned
   jump.hidden = !auto || !playing || !jump.firstChild

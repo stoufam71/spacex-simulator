@@ -239,14 +239,15 @@ export class Sky {
     uNoise: { value: null as THREE.Texture | null },
   }
 
-  constructor(noise: THREE.Texture) {
+  constructor(noise: THREE.Texture, shader = fragmentShader, sun = SUN) {
+    this.uniforms.uSun.value = sun
     this.uniforms.uNoise.value = noise
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({
         uniforms: this.uniforms,
         vertexShader: 'varying vec2 vNdc; void main() { vNdc = position.xy; gl_Position = vec4(position.xy, 0.5, 1.0); }',
-        fragmentShader,
+        fragmentShader: shader,
         depthTest: false,
         depthWrite: false,
       }),
@@ -255,7 +256,8 @@ export class Sky {
     this.mesh.renderOrder = -1000
   }
 
-  update(camera: THREE.PerspectiveCamera, time: number) {
+  /** lift: metres the sky is seen from above the camera. */
+  update(camera: THREE.PerspectiveCamera, time: number, lift = 0) {
     const u = this.uniforms
     const tan = Math.tan((camera.fov * Math.PI) / 360)
     camera.updateMatrixWorld()
@@ -264,6 +266,7 @@ export class Sky {
     u.uUp.value.multiplyScalar(tan)
     u.uForward.value.negate()
     u.uCam.value.copy(camera.position)
+    u.uCam.value.y += lift
     u.uTime.value = time
   }
 }

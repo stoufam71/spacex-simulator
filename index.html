@@ -13,7 +13,7 @@
   <div role="status"><button type="button" tabindex="-1" id="auto" hidden>Autopilot on</button></div>
   <div id="jump" role="group" aria-label="Jump to phase" hidden></div>
 
-  <div id="later" aria-hidden="true">Half an orbit later</div>
+  <div id="later" aria-hidden="true"></div>
 
   <div id="hud" hidden>
     <div class="top">
@@ -60,7 +60,7 @@
         <label id="target-label"></label>
         <output id="miss"></output>
         <div class="track"><i class="goal"></i><i id="impact" class="impact"></i></div>
-        <div class="ends"><span>West</span><span id="goal-name"></span><span>East</span></div>
+        <div class="ends"><span id="west"></span><span id="goal-name"></span><span id="east"></span></div>
       </section>
       <section class="engines">
         <svg id="engines" role="img" aria-label="Engines running"></svg>
@@ -86,11 +86,12 @@
           <label><input type="radio" name="id" value="falcon" checked><span><b>Falcon 9</b><small>Lands on its legs</small></span></label>
           <label><input type="radio" name="id" value="starship"><span><b>Starship</b><small>Caught by the tower</small></span></label>
         </fieldset>
-        <fieldset class="three" id="parts" hidden>
+        <fieldset class="three four" id="parts" hidden>
           <legend>Mission</legend>
           <label><input type="radio" name="part" value="full" checked><span>Booster</span></label>
           <label><input type="radio" name="part" value="return"><span>Ship return</span></label>
           <label><input type="radio" name="part" value="launch"><span>Satellites</span></label>
+          <label><input type="radio" name="part" value="moon"><span>Moon</span></label>
         </fieldset>
         <fieldset class="three">
           <legend>Fly</legend>
@@ -139,6 +140,7 @@
         <label><input type="radio" name="model" value="starship"><span>Super Heavy + Starship</span></label>
         <label><input type="radio" name="model" value="super-heavy"><span>Super Heavy</span></label>
         <label><input type="radio" name="model" value="ship"><span>Starship</span></label>
+        <label><input type="radio" name="model" value="hls"><span>Starship Moon lander</span></label>
       </fieldset>
       <dl id="about"></dl>
       <p class="controls">Drag to rotate. Right-drag or two fingers to move. Scroll or pinch to zoom.</p>

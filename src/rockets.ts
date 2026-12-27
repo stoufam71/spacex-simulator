@@ -1,6 +1,7 @@
 // Rocket models, built from code. A model's origin is the bottom of the booster, +y points to the nose.
 import * as THREE from 'three'
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
+import { buildLander } from './lander.ts'
 import { inOrbit, upperPower, type State } from './sim.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
 
@@ -12,7 +13,7 @@ export function engineLayout(id: VehicleId): [number, number][] {
       return [Math.cos(a) * r, Math.sin(a) * r]
     })
   if (id === 'starship') return [...ring(3, 1.1, 0.5), ...ring(10, 2.5), ...ring(20, 4.4)] // the outer ring overhangs the hull
-  if (id === 'ship') return [...ring(3, 1, Math.PI / 3), ...ring(3, 2.7)]
+  if (id === 'ship' || id === 'hls') return [...ring(3, 1, Math.PI / 3), ...ring(3, 2.7)]
   const outer = ring(8, 1.25)
   return [[0, 0], outer[0], outer[4], outer[1], outer[2], outer[3], outer[5], outer[6], outer[7]]
 }
@@ -98,10 +99,10 @@ const steel = (rings: number) => {
   return new THREE.MeshStandardMaterial({ map: paint(false), roughnessMap: paint(true), metalness: 0.92, roughness: 0.85 })
 }
 
-const dark = new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: 0.65, metalness: 0.3 })
-const metal = new THREE.MeshStandardMaterial({ color: 0x8b9097, roughness: 0.42, metalness: 0.9 })
+export const dark = new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: 0.65, metalness: 0.3 })
+export const metal = new THREE.MeshStandardMaterial({ color: 0x8b9097, roughness: 0.42, metalness: 0.9 })
 
-function add(parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) {
+export function add(parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geometry, material)
   m.position.set(x, y, z)
   m.castShadow = m.receiveShadow = true
@@ -109,10 +110,10 @@ function add(parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: T
   return m
 }
 
-const tube = (r: number, h: number, r2 = r, segments = 64) => new THREE.CylinderGeometry(r2, r, h, segments, 1)
-const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d)
+export const tube = (r: number, h: number, r2 = r, segments = 64) => new THREE.CylinderGeometry(r2, r, h, segments, 1)
+export const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d)
 
-function lathe(points: [number, number][], from = 0, angle = Math.PI * 2) {
+export function lathe(points: [number, number][], from = 0, angle = Math.PI * 2) {
   return new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), 64, from, angle)
 }
 
@@ -187,7 +188,7 @@ function engineShape(kind: keyof typeof ENGINES) {
 }
 
 /** Engines at the given positions, each turned so its plumbing points away from the middle. */
-function addEngines(group: THREE.Group, kind: keyof typeof ENGINES, places: [number, number][], y: number) {
+export function addEngines(group: THREE.Group, kind: keyof typeof ENGINES, places: [number, number][], y: number) {
   const mesh = new THREE.InstancedMesh(engineShape(kind), [ENGINES[kind].skin, inside, metal, dark], places.length)
   const at = new THREE.Matrix4()
   places.forEach(([x, z], i) => mesh.setMatrixAt(i, at.makeRotationY(-Math.atan2(z, x)).setPosition(x, y, z)))
@@ -197,7 +198,7 @@ function addEngines(group: THREE.Group, kind: keyof typeof ENGINES, places: [num
 }
 
 /** The hollow end of a 9 m stage: a rim, the inner wall, and a ribbed plate the Raptors hang from. */
-function engineBay(group: THREE.Group, r: number, y: number, depth: number, spokes: number) {
+export function engineBay(group: THREE.Group, r: number, y: number, depth: number, spokes: number) {
   const wall = r - 0.6 // leans inward, clear of the roots of the flaps
   add(group, toCreasedNormals(lathe([[r, y], [r - 0.12, y], [r - 0.12, y + 0.3], [wall, y + 1.3], [wall, y + depth]]), 0.5), bayWall)
   add(group, new THREE.CircleGeometry(wall, 64).rotateX(Math.PI / 2), bayPlate, 0, y + depth)
@@ -304,7 +305,7 @@ export const SLOT = { y: 35.75, height: 1, half: 0.98 } // half: half its width,
 const satelliteBody = mergeGeometries([box(3.2, 0.22, 6.4), box(2.2, 0.12, 1.4).translate(0, 0.17, -1.6), box(2.2, 0.12, 1.4).translate(0, 0.17, 1.6)])
 const satelliteWing = box(3, 0.05, 9).translate(0, 0, 4.5)
 const satelliteSkin = new THREE.MeshStandardMaterial({ color: 0xb9bec4, roughness: 0.45, metalness: 0.6 })
-const solar = new THREE.MeshStandardMaterial({ color: 0x24407e, roughness: 0.3, metalness: 0.55 })
+export const solar = new THREE.MeshStandardMaterial({ color: 0x24407e, roughness: 0.3, metalness: 0.55 })
 
 /** A flat satellite. Its solar wings are folded away until they are scaled up along z. */
 export function buildSatellite() {
@@ -319,7 +320,7 @@ export function buildSatellite() {
 }
 
 /** Starship, standing on y = L. Its tiled belly faces +x. */
-const SHIP_EXIT = 0.25 // height of the ship's inner nozzle exits
+export const SHIP_EXIT = 0.25 // height of the ship's inner nozzle exits
 
 const plain = new THREE.MeshStandardMaterial({ color: 0xb2b6bb, roughness: 0.45, metalness: 0.9 })
 const TILE_SPAN = 8 // metres of heat shield one texture covers
@@ -343,19 +344,22 @@ const hexTiles = () => {
   return new THREE.MeshStandardMaterial({ map, roughness: 0.72, metalness: 0.05 })
 }
 
+const NOSE = 38, CAP = 51.568 // the tip above CAP is part of a ball, 1 m in radius. The plasma in effects.ts has the same shape
+/** Radius of the ship's hull at a height. */
+const shipRadius = (y: number) => (y < NOSE ? VEHICLES.ship.radius : y > CAP ? Math.sqrt(Math.max(0, 1 - (y - 51) ** 2)) : VEHICLES.ship.radius * (1 - ((y - NOSE) / 14.513) ** 2) ** 0.82)
+export function shipHull(from: number, to: number, grow = 0): [number, number][] {
+  const heights = from < NOSE ? [from] : []
+  const start = Math.max(from, NOSE), n = Math.ceil((to - start) * 1.7) + 2
+  for (let i = 0; i <= n; i++) heights.push(start + (to - start) * (1 - (1 - i / n) ** 1.5)) // closer together at the tip
+  return heights.map((y) => [Math.max(0.001, shipRadius(y) + grow * Math.min(1, shipRadius(y))), y])
+}
+
 /** The upper stage, from photos of the V3 ships: +x is the tiled side, -x faces the tower. Heights are metres above the skirt. */
 function buildShip(group: THREE.Group, r: number, L: number): Ship {
   const flaps: Flap[] = []
   const ship = steel(21)
   const tiles = hexTiles()
-  const NOSE = 38, CAP = 51.568 // the tip above CAP is part of a ball, 1 m in radius. The plasma in effects.ts has the same shape
-  const at = (y: number) => (y < NOSE ? r : y > CAP ? Math.sqrt(Math.max(0, 1 - (y - 51) ** 2)) : r * (1 - ((y - NOSE) / 14.513) ** 2) ** 0.82) // radius of the hull
-  const hull = (from: number, to: number, grow = 0): [number, number][] => {
-    const heights = from < NOSE ? [from] : []
-    const start = Math.max(from, NOSE), n = Math.ceil((to - start) * 1.7) + 2
-    for (let i = 0; i <= n; i++) heights.push(start + (to - start) * (1 - (1 - i / n) ** 1.5)) // closer together at the tip
-    return heights.map((y) => [Math.max(0.001, at(y) + grow * Math.min(1, at(y))), y])
-  }
+  const at = shipRadius, hull = shipHull
   // Tiles over a part of the hull, reaching `half` degrees to each side of the middle of the belly.
   // They shrink with the hull in both directions, so they stay regular, and have their true size halfway up the part.
   const shielded = (from: number, to: number, half: number) => {
@@ -473,7 +477,8 @@ const foreSteel = new THREE.MeshStandardMaterial({ color: 0xb2b6bb, roughness: 0
 
 const FIN_TURN = 0.45 // radians, the furthest a grid fin turns
 
-export function buildRocket(id: VehicleId): Rocket {
+/** `lander`: the stack carries the Moon lander instead of the usual ship. */
+export function buildRocket(id: VehicleId, lander = false): Rocket {
   const v = VEHICLES[id]
   const booster = new THREE.Group()
   const upper = new THREE.Group()
@@ -483,6 +488,7 @@ export function buildRocket(id: VehicleId): Rocket {
   const legs: { hinge: THREE.Object3D; strut: THREE.Object3D }[] = []
   let flaps: Flap[] = []
   let ship: Ship | null = null
+  let stand: ((open: number) => void) | null = null // the lander's legs
   let spread = 0 // how far the ship's flaps are out, 0 to 1
   let finTurn = 0
   let deploy = 0
@@ -504,7 +510,7 @@ export function buildRocket(id: VehicleId): Rocket {
   upperPlaces.forEach(([x, z], i) => upperGlows.setMatrixAt(i, at.makeTranslation(x, L + (small ? -2.2 : SHIP_EXIT + 0.06), z)))
   upperGlows.frustumCulled = false
   upper.add(upperGlows)
-  if (id !== 'ship') addEngines(booster, small ? 'merlin' : 'raptor', layout, 0)
+  if (id !== 'ship' && id !== 'hls') addEngines(booster, small ? 'merlin' : 'raptor', layout, 0)
 
   /** A pivot on the hull whose local +x points away from the rocket. */
   const mount = (angle: number, y: number, radius = r) => {
@@ -520,7 +526,7 @@ export function buildRocket(id: VehicleId): Rocket {
   const finY = small ? F9.joint + 0.6 : 65.35
   const fin = small ? gridFin(FALCON_FIN, 0.17, 0.39, 0.026, false) : gridFin(HEAVY_FIN, 0.5, 0.4375, 0.035, true)
   fin.rotateY(Math.PI / 2)
-  const finAngles = id === 'ship' ? [] : small ? [1, 3, 5, 7].map((k) => (k * Math.PI) / 4) : [Math.PI / 2, 0, -Math.PI / 2]
+  const finAngles = id === 'ship' || id === 'hls' ? [] : small ? [1, 3, 5, 7].map((k) => (k * Math.PI) / 4) : [Math.PI / 2, 0, -Math.PI / 2]
   for (const angle of finAngles) {
     const pivot = mount(angle, finY, r + 0.15)
     if (small) add(pivot, box(0.5, 0.5, 0.75), dark, -0.05)
@@ -601,6 +607,8 @@ export function buildRocket(id: VehicleId): Rocket {
     add(upper, lathe(tip(0.93)), new THREE.MeshStandardMaterial({ color: 0x5a5e62, roughness: 0.6 }), 0, L + tank + 0.015)
     add(upper, mergeGeometries([-1, 1].map((side) => box(0.03, 6.3, 0.03).translate(0, tank + 5.05, side * wide))), bayPlate, 0, L) // seam between the halves
     add(upper, mergeGeometries(pushers(0.1, 0.75)), paint, 0, L)
+  } else if (id === 'hls') {
+    stand = buildLander(booster, r, 0)
   } else if (id === 'ship') {
     ship = buildShip(booster, r, 0)
     flaps = ship.flaps
@@ -637,7 +645,8 @@ export function buildRocket(id: VehicleId): Rocket {
     lines.push(box(0.4, 31.5, 0.7).translate(-r, 52.2, 0).toNonIndexed()) // raceway
     add(booster, mergeGeometries(lines), plain)
 
-    flaps = buildShip(upper, r, L).flaps
+    if (lander) buildLander(upper, r, L)(0)
+    else flaps = buildShip(upper, r, L).flaps
   }
 
   const glowColor = new THREE.Color(small ? 0xffc27a : 0xd9c8ff)
@@ -652,7 +661,7 @@ export function buildRocket(id: VehicleId): Rocket {
     upperNozzle: { y: small ? L - 3 : L, r: small ? 1.3 : 3.2 },
     finTips: finAngles.map((a) => new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(r + (small ? 2.1 : 4.2)).setY(finY)),
     pose(s, dt) {
-      const landed = small && s.phase === 'landing' && s.result?.ok
+      const landed = ((small && s.phase === 'landing') || s.phase === 'touchdown') && s.result?.ok
       lean = landed ? lean * Math.exp(-dt * 3) : 1
       place(booster, s.x, s.y, s.tilt * lean)
       if (s.upper) place(upper, s.upper.x, s.upper.y, s.upper.tilt)
@@ -664,7 +673,7 @@ export function buildRocket(id: VehicleId): Rocket {
       glowMaterial.color.copy(glowColor).multiplyScalar(power * 4 + 0.02)
       layout.forEach(([x, z], i) => {
         const k = i < s.engines && power > 0.02 ? 1 : 0.0001
-        glows.setMatrixAt(i, at.makeScale(k, k, k).setPosition(x, (id === 'ship' ? SHIP_EXIT : 0) + 0.06, z))
+        glows.setMatrixAt(i, at.makeScale(k, k, k).setPosition(x, (id === 'ship' || id === 'hls' ? SHIP_EXIT : 0) + 0.06, z))
       })
       glows.instanceMatrix.needsUpdate = true
 
@@ -687,9 +696,10 @@ export function buildRocket(id: VehicleId): Rocket {
         hinge.rotation.x += (Math.sin(angle) * finTurn - hinge.rotation.x) * follow
       }
 
-      const down = s.upper && s.phase === 'landing' && s.y < 700 ? 1 : 0
+      const down = (s.upper && s.phase === 'landing' && s.y < 700) || (s.phase === 'touchdown' && s.y < 1200) ? 1 : 0
       deploy = dt === 0 || s.t === 0 ? down : Math.max(0, Math.min(1, deploy + (down ? dt / 2 : -1)))
       const ease = deploy * deploy * (3 - 2 * deploy)
+      stand?.(ease)
       for (const { hinge, strut } of legs) {
         const a = ease * LEG.open
         hinge.rotation.z = -a

@@ -59,15 +59,16 @@ Flight buttons appear on touch screens: tilt under the left thumb, throttle and 
 
 ## Rocket viewer
 
-**View rockets** in the menu shows each model up close: Falcon 9, its booster with the legs out, the full Starship stack, Super Heavy and Starship. Drag to rotate, right-drag or use two fingers to move, scroll or pinch to zoom.
+**View rockets** in the menu shows each model up close: Falcon 9, its booster with the legs out, the full Starship stack, Super Heavy, Starship and the Moon lander. Drag to rotate, right-drag or use two fingers to move, scroll or pinch to zoom.
 
 ## Missions
 
-Pick a rocket, then a mission. Falcon 9 has one mission. Starship has three:
+Pick a rocket, then a mission. Falcon 9 has one mission. Starship has four:
 
 - **Booster:** ascent, boostback, descent and landing. Falcon 9 flies this one too.
 - **Ship return:** re-entry, belly flop, then flip and catch.
 - **Satellites:** launch, then stay with Starship after stage separation and follow the tilt marker up to orbit at 275 km. Turn the ship upright with its engines toward the Earth, open the door and release 24 Starlinks in pairs with `Space`. Each pair turns the ship a little, and a pair released while it turns too fast hits the door and is lost. Then turn the engines forward, brake until the landing point reaches the tower, and fly the return. Based on Starship Flight 16 (December 2026). The orbit is simplified, the long coast is skipped, and the satellite and door sizes are estimates.
+- **Moon:** launch the Moon lander, climb to orbit, dock with a fuel depot, burn for the Moon, brake into lunar orbit, brake again on the way down, and land on its legs near the south pole. The days in between are skipped.
 
 **Fly** sets how much of it you play:
 
@@ -92,6 +93,8 @@ Falcon 9 cannot hover in either mode. Even one engine at its lowest throttle pus
 | Sideways speed | 3 m/s | 2.5 m/s |
 | Tilt | 7° | 5° |
 | Distance from centre | 24 m | 5 m (8 m in Assisted) |
+
+On the Moon the limits are 3 m/s down, 1.5 m/s sideways, 6° of tilt and 40 m from the site. Touch the fuel depot at no more than 0.8 m/s.
 
 Boosters steer with gas thrusters in thin air. As the air thickens their grid fins take over, and near the pad the thrusters help again.
 
@@ -118,6 +121,8 @@ Built with TypeScript, [Three.js](https://threejs.org) and Vite. The rockets, la
 | `view.ts` | Cameras, lights and drawing each frame |
 | `rockets.ts` | Rocket models |
 | `sites.ts`, `falconPad.ts`, `starshipPad.ts`, `padParts.ts` | Launch and landing sites |
+| `moon.ts` | The Moon mission from the fuel depot on: flight, hints and scoring |
+| `lander.ts`, `moonScene.ts` | Moon lander and fuel depot models, the Moon's ground and sky |
 | `sky.ts`, `effects.ts`, `audio.ts` | Sky and Earth, flames and smoke, sound |
 
 `sim.ts` and `guidance.ts` do not depend on the graphics, so the tests in `test/` fly whole missions without a browser. To change how a rocket flies, edit `vehicles.ts` and run `npm test`.

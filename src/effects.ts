@@ -3,7 +3,6 @@ import * as THREE from 'three'
 import { buildSatellite, SLOT } from './rockets.ts'
 import { inOrbit, type State } from './sim.ts'
 import { VEHICLES } from './vehicles.ts'
-import { SUN } from './sky.ts'
 
 export class Plume {
   readonly group = new THREE.Group()
@@ -137,6 +136,57 @@ export class Jets {
       material.uniforms.uTime.value = time % 100
     }
     this.group.visible = Math.abs(this.push) > 0.01
+  }
+}
+
+/** Small engines and thrusters at fixed places on the hull, all fired together. */
+export class Nozzles {
+  readonly group = new THREE.Group()
+  private material: THREE.ShaderMaterial
+  private power = 0
+
+  constructor(noise: THREE.Texture, places: { at: THREE.Vector3; way: THREE.Vector3 }[], length: number, color: THREE.Color) {
+    this.material = new THREE.ShaderMaterial({
+      uniforms: { uNoise: { value: noise }, uTime: { value: 0 }, uPower: { value: 0 }, uColor: { value: color } },
+      vertexShader: /* glsl */ `
+        varying vec3 vN, vV;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vN = normalMatrix * normal;
+          vV = -mv.xyz;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uNoise;
+        uniform float uTime, uPower;
+        uniform vec3 uColor;
+        varying vec3 vN, vV;
+        varying vec2 vUv;
+        void main() {
+          float n = texture2D(uNoise, vec2(vUv.x, vUv.y * 0.6 - uTime * 3.0)).r;
+          float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
+          gl_FragColor = vec4(uColor * edge * pow(max(1.0 - vUv.y, 0.0), 2.0) * (0.5 + n) * uPower, 1.0);
+        }`,
+      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    })
+    const cone = new THREE.CylinderGeometry(length * 0.2, 0.25, length, 18, 8, true).translate(0, length / 2, 0)
+    const up = new THREE.Vector3(0, 1, 0)
+    for (const { at, way } of places) {
+      const jet = new THREE.Mesh(cone, this.material)
+      jet.position.copy(at)
+      jet.quaternion.setFromUnitVectors(up, way.clone().normalize())
+      jet.renderOrder = 13
+      this.group.add(jet)
+    }
+  }
+
+  update(time: number, dt: number, power: number) {
+    this.power += (power - this.power) * (1 - Math.exp(-dt / 0.08))
+    this.material.uniforms.uPower.value = this.power
+    this.material.uniforms.uTime.value = time % 100
+    this.group.visible = this.power > 0.01
   }
 }
 
@@ -432,14 +482,16 @@ export class Smoke {
 
   clear() { this.puffs.length = 0 }
 
-  update(dt: number, camera: THREE.Camera) {
+  /** moon: no air to slow the puffs down, and a weaker pull. */
+  update(dt: number, camera: THREE.Camera, sun: THREE.Vector3, moon: boolean) {
     this.puffs = this.puffs.filter((p) => (p.age += dt) < p.life)
     const center = this.material.uniforms.uCenter.value as THREE.Vector3
     center.copy(camera.position)
-    this.material.uniforms.uSunV.value.copy(SUN).transformDirection(camera.matrixWorldInverse)
+    this.material.uniforms.uSunV.value.copy(sun).transformDirection(camera.matrixWorldInverse)
     const slow = Math.exp(-dt * 0.9)
     this.puffs.forEach((p, i) => {
-      if (p.y < 30_000) { p.vx *= slow; p.vy *= slow; p.vz *= slow }
+      if (moon) p.vy -= 1.62 * dt
+      else if (p.y < 30_000) { p.vx *= slow; p.vy *= slow; p.vz *= slow }
       else p.vy -= 9.81 * dt // no air up there: they fall along with the rocket
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt
       p.size += p.grow * dt

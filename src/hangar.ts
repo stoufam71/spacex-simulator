@@ -14,6 +14,7 @@ export const MODELS: Record<string, Model> = {
   starship: { id: 'starship', stack: true, about: [['Height', '124 m'], ['Width', '9 m'], ['Engines', '33 Raptor 3, 6 on Starship'], ['Landing', 'Both parts are caught by the tower']] },
   'super-heavy': { id: 'starship', stack: false, about: [['Height', '72 m'], ['Width', '9 m'], ['Engines', '33 Raptor 3'], ['Landing', 'Tower arms hold it by two grid fins']] },
   ship: { id: 'ship', stack: false, about: [['Height', '52 m'], ['Width', '9 m'], ['Engines', '6 Raptor 3, 3 of them for vacuum'], ['Landing', 'Tower arms hold it by two pins']] },
+  hls: { id: 'hls', stack: false, about: [['Height', '52 m'], ['Width', '9 m'], ['Engines', '6 Raptor 3, and small ones high up for the landing'], ['Landing', 'On four legs, on the Moon']] },
 }
 
 export class Hangar {
@@ -61,10 +62,10 @@ export class Hangar {
     rocket.upper.visible = stack
 
     // A flight state in the pose we want: ready for launch, or coming home with legs, fins and flaps out.
-    const state = stack ? onPad(id, 'full', true) : id === 'ship' ? startOf(id, 'return', true) : startOf(id, 'full', true, 'landing')
+    const state = stack ? onPad(id, 'full', true) : id === 'ship' ? startOf(id, 'return', true) : id === 'hls' ? onPad(id, 'moon', true) : startOf(id, 'full', true, 'landing')
     const height = stack ? rocket.stackLength : VEHICLES[id].length
     Object.assign(state, { x: 0, y: VEHICLES[id].ref - height / 2, tilt: 0, spin: 0, power: 0 }) // centred on the middle of the model
-    if (!stack) state.phase = id === 'ship' ? 'descent' : 'landing'
+    if (!stack) state.phase = id === 'ship' ? 'descent' : id === 'hls' ? 'touchdown' : 'landing'
     this.shown = { rocket, state, height }
     this.controls.enabled = true
     this.reset()

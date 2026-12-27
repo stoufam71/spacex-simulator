@@ -43,6 +43,7 @@ fieldset input:focus-visible + span { outline: 2px solid var(--ink); outline-off
 .rockets, .pair, .pair fieldset { grid-template-columns: 1fr 1fr; }
 .pair { display: grid; gap: 16px; }
 .three { grid-template-columns: repeat(3, 1fr); }
+.four { grid-template-columns: 1fr 1.3fr 1.2fr 0.8fr; }
 .three span, .pair span { padding-inline: 4px !important; text-align: center; white-space: nowrap; }
 #legs { display: flex; flex-wrap: wrap; }
 #legs label { flex: auto; text-align: center; }
