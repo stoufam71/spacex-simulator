@@ -380,14 +380,15 @@ export class View {
         const far = Math.hypot(cx - this.camera.position.x, cy, 430)
         if (far > 1500) near = far * 0.5 // keeps depth precise in the long zoom
         end = Math.max(end, far * 1.5) // the coast and the ship's re-entry go far beyond the usual limit
-        fov = clamp((2 * Math.atan((length * 0.95) / above / far) * 180) / Math.PI, 0.005, 48)
+        fov = clamp((2 * Math.atan((length * (tall ? 0.7 : 0.95)) / above / far) * 180) / Math.PI, 0.005, 48)
       } else {
         // Chase: from the side, so tilt is easy to read. Higher up on the way down, to see the landing site.
         const back = returning(s) && s.phase !== 'boostback'
         const landing = s.phase === 'landing'
         const pad = returning(s) ? 0 : 1 - clamp(s.y / 300, 0, 1) // step back at the pad, so it clears the flight display
         const rise = landing ? (height > 500 ? 0.55 : 0.12 + 0.43 * clamp((height - 60) / 440, 0, 1)) : back ? 0.42 : 0.12
-        const far = Math.max((landing && height < 500 ? 2.5 : back ? 2.4 : 1.85 + 0.55 * pad) / above, tall ? 1.5 / this.camera.aspect : 0) // tall: room for the rocket lying flat
+        const far = tall ? Math.max(2 / above, (1.5 / this.camera.aspect) * Math.abs(Math.sin(s.tilt))) // steps back as the rocket tips over, to fit its length
+          : landing && height < 500 ? 2.5 : back ? 2.4 : 1.85 + 0.55 * pad
         want.set(landing ? 0.3 : 0.34, rise, 1).normalize().multiplyScalar(length * far)
         if (!tall) target.y -= length * (this.drop + 0.07 * pad)
       }

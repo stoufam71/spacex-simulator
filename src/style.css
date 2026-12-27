@@ -199,29 +199,38 @@ h2 { font-size: 28px; line-height: 1.15; }
 /* Phones held upright */
 @media (orientation: portrait) and (max-width: 600px) {
   .touch .top { gap: 10px; padding-inline: 12px; }
-  .touch #phase, .touch #clock { display: block; margin: 0; font-size: 17px; white-space: nowrap; }
-  .touch #warp { margin: 0; }
+  .touch #phase, .touch #clock { margin: 0; font-size: 17px; white-space: nowrap; }
+  .touch #phase { display: block; }
+  .touch #warp { margin: 0 0 0 6px; font-size: 13px; white-space: nowrap; }
   .touch .keys { gap: 6px; }
   .touch #hud .keys button { padding: 0 9px; font-size: 14px; line-height: 1.2; }
   .touch #cue { top: calc(66px + env(safe-area-inset-top)); width: max-content; max-width: calc(100% - 24px); padding: 4px 14px; font-size: 17px; text-align: center; white-space: normal; }
   .touch #auto { top: calc(128px + env(safe-area-inset-top)); left: 12px; }
   .touch #jump { top: calc(180px + env(safe-area-inset-top)); left: 12px; right: 12px; grid: auto / auto-flow max-content; overflow-x: auto; }
-  .touch .bottom { grid-template-columns: 1fr auto; gap: 8px 12px; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
-  .touch .bottom label, .touch .bottom small, .touch .ends { font-size: 12px; line-height: 1.25; }
-  .touch .dials { gap: 8px; }
-  .touch .stat { min-width: 76px; }
-  .touch .stat output { font-size: 24px; }
-  .touch .attitude svg { width: 74px; height: 74px; }
-  .touch .attitude div, .touch #engines { display: none; }
-  .touch .target, .touch .engines, .touch #pads { grid-column: 1 / -1; }
-  .touch .target { max-width: none; }
-  .touch .target output { font-size: 15px; line-height: 1.2; }
+  .touch .bottom { grid-template-columns: 1fr; gap: 6px; padding: 8px 12px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(5, 10, 16, .7) 40%); border: 0; }
+  .touch .bottom label, .touch .bottom small { color: var(--ink); font-size: 12px; line-height: 1.25; }
+  .touch .dials, .touch .attitude { position: absolute; bottom: 100%; padding: 6px 8px; border-radius: 8px; background: var(--glass); } /* at the edges, clear of the rocket */
+  .touch .dials { left: 12px; flex-direction: column; gap: 4px; }
+  .touch .stat { min-width: 88px; white-space: nowrap; }
+  .touch .stat output { display: inline; margin-right: 4px; font-size: 20px; }
+  .touch .attitude { right: 12px; }
+  .touch .attitude svg { width: 64px; height: 64px; }
+  .touch .attitude div, .touch #engines, .touch .ends, .touch .target:not(.count) > label { display: none; }
+  .touch .target { display: flex; align-items: center; gap: 12px; max-width: none; }
+  .touch .target output { font-size: 15px; line-height: 1.2; white-space: nowrap; }
+  .touch .target .track { flex: 1; margin: 0; }
   .touch .bars { display: grid; grid: auto auto / auto-flow 1fr; column-gap: 12px; width: 100%; }
+  .touch .bar { margin-bottom: 0; }
   .touch #pads { position: static; order: 1; padding: 0; }
   #pads div { gap: 8px; }
-  #pads button { width: 72px; height: 104px; border-radius: 14px; font-size: 28px; }
-  #pads .throttle button { width: 60px; height: 48px; font-size: 22px; }
-  #pads button.go { width: 92px; height: 104px; font-size: 17px; }
+  #pads button { width: min(62px, 17vw); height: 76px; border-radius: 14px; font-size: 28px; }
+  #pads .throttle { flex-direction: row; }
+  #pads .throttle button { width: min(48px, 13vw); height: 76px; font-size: 22px; }
+  #pads button.go { width: min(82px, 22vw); height: 76px; font-size: 17px; }
+  #menu { max-height: 50%; }
+  #setup h1 { font-size: 24px; }
+  .lead, .rockets small { display: none; }
+  .rockets b { font-size: 16px; }
   #result { inset: auto 12px max(12px, env(safe-area-inset-bottom)); transform: none; width: auto; padding: 16px 20px; }
   h2 { font-size: 22px; }
   #score { margin-top: 4px; font-size: 40px; }
