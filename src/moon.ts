@@ -24,7 +24,7 @@ const DEPOT: Port = {
   high: VEHICLES.hls.length,
   away: 'depot', hit: 'The ship drifted too far away to come back for its fuel.',
 }
-const STATION: Port = { reach: 2, wide: 0.8, speed: 0.4, lost: 400, high: 12, away: 'station', hit: 'Dragon drifted too far away from the space station.' }
+const STATION: Port = { reach: 2.12, wide: 0.8, speed: 0.4, lost: 400, high: 12, away: 'station', hit: 'Dragon drifted too far away from the space station.' }
 /** What the ship is about to dock with. */
 export const portOf = (s: State) => (s.id === 'dragon' ? STATION : DEPOT)
 const FILL = 12 // seconds

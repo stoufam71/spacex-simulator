@@ -66,7 +66,7 @@ export class Hangar {
 
     // A flight state in the pose we want: ready for launch, or coming home with legs, fins and flaps out.
     const state = stack ? onPad(id, 'full', true) : id === 'ship' ? startOf(id, 'return', true) : id === 'hls' ? onPad(id, 'moon', true) : dragon ? onPad(id, load!, true) : startOf(id, 'full', true, 'landing')
-    const trunk = dragon ? 3.7 : 0, height = trunk + (stack ? rocket.stackLength : VEHICLES[id].length)
+    const trunk = dragon ? 3.45 : 0, height = trunk + (stack ? rocket.stackLength : VEHICLES[id].length)
     Object.assign(state, { x: 0, y: VEHICLES[id].ref + trunk - height / 2, tilt: 0, spin: 0, power: 0, trunk: dragon }) // centred on the middle of the model
     if (!stack && !dragon) state.phase = id === 'ship' ? 'descent' : id === 'hls' ? 'touchdown' : 'landing'
     if (id === 'hls') state.result = { ok: true, title: '', reason: '', score: 0, lines: [] } // standing on the Moon, so the hatch opens
