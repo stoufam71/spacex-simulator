@@ -7,7 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { Debris, Jets, Plasma, Plume, Satellites, Smoke, Wake } from './effects.ts'
 import type { Hangar } from './hangar.ts'
 import { $ } from './hud.ts'
-import { buildRocket, engineLayout, SLOT, type Rocket } from './rockets.ts'
+import { buildRocket, engineLayout, SLOT, WIND_DOWN, type Rocket } from './rockets.ts'
 import { airDensity, baseX, baseY, fullThrust, returning, speed, upperPower, type State } from './sim.ts'
 import { buildSite, type Site } from './sites.ts'
 import { noiseTexture, Sky, SUN } from './sky.ts'
@@ -44,7 +44,7 @@ export class View {
   private time = 0
   private emit = 0
   private close = 0
-  private burn = 0 // flames, their width and the upper stage's flame, smoothed so nothing pops
+  burn = 0 // flames, their width and the upper stage's flame, smoothed so nothing pops
   private spread = 1
   private upperBurn = 0
   private frame = 0 // the length the camera frames, and how far below its middle it looks
@@ -203,7 +203,7 @@ export class View {
     const m = this.model(s.id)
     const v = VEHICLES[s.id]
     const crashed = s.result !== null && !s.result.ok
-    this.burn = !s.result ? s.power : crashed ? 0 : this.burn * Math.exp(-dt * 7) // dies down after touchdown
+    this.burn = !s.result ? s.power : crashed ? 0 : this.burn * Math.exp(-dt * WIND_DOWN)
     const power = this.burn
     const bx = baseX(s), by = baseY(s)
     const moving = simDt > 0 || s.result !== null

@@ -303,7 +303,7 @@ function frame(now: number) {
     if (urgent && !wasUrgent) { sound.tone(880); sound.tone(1175, 0.12) }
     wasUrgent = urgent
   }
-  sound.update(state.power, Math.sqrt(state.engines), airDensity(state.y) / 1.225, dynamicPressure(state), !playing || paused.open || state.result !== null)
+  sound.update(state.result ? view.burn : state.power, Math.sqrt(state.engines), airDensity(state.y) / 1.225, state.result ? 0 : dynamicPressure(state), !playing || paused.open)
   document.body.classList.toggle('chasing', chasing())
   $('tap-view').hidden = !chasing() || !view.turned
   jump.hidden = !auto || !playing || !jump.firstChild

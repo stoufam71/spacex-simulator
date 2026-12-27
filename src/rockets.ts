@@ -296,6 +296,8 @@ export interface Rocket {
 interface Flap { mesh: THREE.Object3D; side: number; end: number }
 interface Ship { flaps: Flap[]; door: THREE.Object3D; load: THREE.Object3D }
 
+export const WIND_DOWN = 2 // per second: how fast flame, glow and sound fade after touchdown
+
 /** The slot the satellites leave through, on the side without tiles. Measured from photos of Ship 39. */
 export const SLOT = { y: 35.75, height: 1, half: 0.98 } // half: half its width, radians around the hull
 
@@ -472,6 +474,7 @@ export function buildRocket(id: VehicleId): Rocket {
   let finTurn = 0
   let deploy = 0
   let lean = 1 // share of the tilt left after touchdown, as the rocket settles onto its legs
+  let burn = 0 // engine glow, fades with the flame after touchdown
 
   const layout = engineLayout(id)
   const small = id === 'falcon'
@@ -644,7 +647,7 @@ export function buildRocket(id: VehicleId): Rocket {
 
       upperGlow.color.copy(glowColor).multiplyScalar(upperPower(s) * 4)
       upperGlows.visible = upperPower(s) > 0.02
-      const power = s.result ? 0 : s.power
+      const power = burn = s.result ? burn * Math.exp(-dt * WIND_DOWN) : s.power
       glowMaterial.color.copy(glowColor).multiplyScalar(power * 4 + 0.02)
       layout.forEach(([x, z], i) => {
         const k = i < s.engines && power > 0.02 ? 1 : 0.0001
