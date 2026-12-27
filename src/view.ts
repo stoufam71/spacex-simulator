@@ -347,7 +347,9 @@ export class View {
     let fov = 40
     let end = 120_000 // nothing farther than this is drawn
     const height = baseY(s) - v.target.y
-    const above = mode === 'Menu' ? 1 - $('menu').offsetHeight / innerHeight : 0 // share of the window over the menu, on an upright phone
+    const tall = this.camera.aspect < 1 // an upright phone or tablet
+    // Share of the window left over the menu, or over the flight display (less a little for the hint at the top)
+    const above = mode === 'Menu' ? 1 - $('menu').offsetHeight / innerHeight : tall ? Math.min(1, 1.1 - $('display').offsetHeight / innerHeight) : 1
 
     if (mode === 'Onboard') {
       near = 0.3
@@ -378,16 +380,16 @@ export class View {
         const far = Math.hypot(cx - this.camera.position.x, cy, 430)
         if (far > 1500) near = far * 0.5 // keeps depth precise in the long zoom
         end = Math.max(end, far * 1.5) // the coast and the ship's re-entry go far beyond the usual limit
-        fov = clamp((2 * Math.atan((length * 0.95) / far) * 180) / Math.PI, 0.005, 48)
+        fov = clamp((2 * Math.atan((length * 0.95) / above / far) * 180) / Math.PI, 0.005, 48)
       } else {
         // Chase: from the side, so tilt is easy to read. Higher up on the way down, to see the landing site.
         const back = returning(s) && s.phase !== 'boostback'
         const landing = s.phase === 'landing'
         const pad = returning(s) ? 0 : 1 - clamp(s.y / 300, 0, 1) // step back at the pad, so it clears the flight display
         const rise = landing ? (height > 500 ? 0.55 : 0.12 + 0.43 * clamp((height - 60) / 440, 0, 1)) : back ? 0.42 : 0.12
-        const far = landing && height < 500 ? 2.5 : back ? 2.4 : 1.85 + 0.55 * pad
+        const far = Math.max((landing && height < 500 ? 2.5 : back ? 2.4 : 1.85 + 0.55 * pad) / above, tall ? 1.5 / this.camera.aspect : 0) // tall: room for the rocket lying flat
         want.set(landing ? 0.3 : 0.34, rise, 1).normalize().multiplyScalar(length * far)
-        target.y -= length * (this.drop + 0.07 * pad)
+        if (!tall) target.y -= length * (this.drop + 0.07 * pad)
       }
       if (cut) this.offset.copy(want)
       if (!ground) {
@@ -408,7 +410,7 @@ export class View {
       }
       this.camera.up.set(0, 1, 0)
       this.camera.lookAt(target)
-      if (above) this.camera.rotateX(-Math.atan((1 - above) * Math.tan((fov * Math.PI) / 360))) // centres the rocket over the menu
+      if (above) this.camera.rotateX(-Math.atan((1 - above) * Math.tan((fov * Math.PI) / 360))) // centres the rocket in that share
     }
 
     // Shake from engines, air and blasts

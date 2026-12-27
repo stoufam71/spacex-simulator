@@ -17,7 +17,6 @@ const lengths = setup.elements.namedItem('length') as RadioNodeList
 const speeds = setup.elements.namedItem('speed') as RadioNodeList // the menu choice is the only copy of the game speed
 const held = new Set<string>()
 const touches = new Map<number, string>() // finger on a flight button: the key it stands for
-const upright = matchMedia('(orientation: portrait) and (max-width: 600px)') // a phone held upright, too narrow to fly on
 
 let playing = false
 let looking = false // the rocket viewer is open
@@ -84,7 +83,6 @@ function play(phase?: string) {
   resetHud(state)
   sound.start()
   ;(document.activeElement as HTMLElement | null)?.blur()
-  turnPhone()
 }
 
 /** Forgets every pressed key and button. */
@@ -97,11 +95,6 @@ function letGo() {
 function showTouches() {
   const keys = [...touches.values()]
   for (const b of $('pads').querySelectorAll<HTMLElement>('[data-key]')) b.classList.toggle('down', keys.includes(b.dataset.key!))
-}
-
-/** Stops the flight until the player has turned the phone sideways. */
-function turnPhone() {
-  if (upright.matches && document.body.classList.contains('touch')) pause()
 }
 
 const chasing = () => playing && /chase/i.test(CAMERAS[camera])
@@ -204,7 +197,6 @@ function useTouch() {
   preview()
 }
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') useTouch() }, true)
-upright.addEventListener('change', turnPhone)
 // Without a keyboard to type AUTO on: three quick taps on the flight title, and a tap on the label to stop
 let taps: number[] = []
 $('flight').addEventListener('click', (e) => {

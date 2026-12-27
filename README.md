@@ -55,7 +55,7 @@ The message at the top of the screen tells you what to do next.
 
 ### Tablets and phones
 
-Flight buttons appear on touch screens: tilt under the left thumb, throttle and **Engine** under the right, with speed, camera and pause at the top. Drag the picture to turn the Chase camera, and tap **Reset view** to put it back. Hold a phone sideways. Tablets work either way round.
+Flight buttons appear on touch screens: tilt under the left thumb, throttle and **Engine** under the right, with speed, camera and pause at the top. Drag the picture to turn the Chase camera, and tap **Reset view** to put it back. Phones and tablets work either way round.
 
 ## Rocket viewer
 
