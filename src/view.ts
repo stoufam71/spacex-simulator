@@ -221,7 +221,7 @@ export class View {
     if (moving) this.upperBurn += (upperPower(s) - this.upperBurn) * (1 - Math.exp(-dt * 5))
     const nozzle = m.rocket.upperNozzle.r
     m.upperPlume.update(this.time, this.upperBurn, nozzle, 16 + 25 * nozzle, s.upper?.y ?? s.y)
-    m.jets.update(this.time, simDt > 0 ? dt : 0, s.result ? 0 : s.rcs)
+    m.jets.update(this.time, moving ? dt : 0, s.result ? 0 : s.rcs)
     const heat = airDensity(s.y) * speed(s) ** 3
 
     // Tower arms close as the booster comes down between them.
