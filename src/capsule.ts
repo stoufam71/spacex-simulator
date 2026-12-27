@@ -16,7 +16,7 @@ const PODS = [30, 150, 210, 330] // the escape engines, a pair on each flank
 const CLUSTERS = [62, 118, 242, 298] // three small thrusters in each
 // Radius, height: traced from NASA's long-lens photos of Crew-3 (the wall) and CRS-28 (the pods)
 const WALL: [number, number][] = [[1.86, BOTTOM], [1.955, 0.13], [1.97, 0.17], [1.945, 0.27], [1.905, 0.39], [1.87, 0.5], [1.79, 0.77], [1.73, 1.02], [1.605, 1.53], [1.464, 2.04], [1.323, 2.56], [1.167, 3.07], [1.07, 3.32], [0.948, 3.58], [0.8, 3.83], [0.61, 4.09], [0.36, 4.32], [0.17, 4.42], [0.001, TIP]]
-const POD: [number, number][] = [[1.92, 0.42], [1.935, 0.9], [1.92, 1.35], [1.87, 1.72], [1.77, 2.08], [1.625, 2.44], [1.43, 2.85], [1.25, 3.18], [1.12, 3.42]]
+const POD: [number, number][] = [[1.955, 0.42], [1.98, 0.81], [1.952, 1.2], [1.893, 1.59], [1.727, 2.06], [1.542, 2.53], [1.424, 2.805], [1.27, 3.14], [1.15, 3.4]]
 const seamAt = (angle: number) => SEAM + SLOPE * Math.sin(angle * deg)
 
 /** Radius of an outline at a height. */
@@ -30,8 +30,8 @@ function outline(points: [number, number][]) {
   }
 }
 const radiusAt = outline(WALL), podAt = outline(POD)
-/** The wall's radius at an angle: seen from the hatch, the nose is a little wider than from the flank. */
-const wallAt = (y: number, angle: number) => radiusAt(y) * (1 + 0.075 * Math.cos(angle * deg) ** 2 * smooth(y, 1.9, 3.3))
+/** The wall's radius at an angle: it is a little wider across the flanks, under the nose and just above the rim. */
+const wallAt = (y: number, angle: number) => radiusAt(y) * (1 + Math.cos(angle * deg) ** 2 * (0.05 * smooth(y, 1.9, 3.3) + 0.032 * smooth(y, 0.15, 0.4) * (1 - smooth(y, 0.5, 1.7))))
 
 function picture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement('canvas')
@@ -142,7 +142,7 @@ const skin = (cargo: boolean) => picture(4096, 2048, (c) => {
     shade.addColorStop(1, 'rgba(52,58,68,0)')
     c.fillStyle = shade
     c.beginPath()
-    c.moveTo(-24, 0); c.lineTo(24, 0); c.quadraticCurveTo(36, 2, 39, 16); c.lineTo(48, 75); c.lineTo(-48, 75); c.lineTo(-39, 16); c.quadraticCurveTo(-36, 2, -24, 0)
+    c.moveTo(-18, 0); c.lineTo(18, 0); c.quadraticCurveTo(34, 2, 40, 22); c.lineTo(57, 75); c.lineTo(-57, 75); c.lineTo(-40, 22); c.quadraticCurveTo(-34, 2, -18, 0)
     c.fill()
   })
   if (!cargo) for (const a of PODS) on(a, 1.3, () => line('rgba(70,76,84,.75)', 0.9, () => { c.ellipse(-14, 0, 13, 12, 0, 0, 7); c.moveTo(27, 0); c.ellipse(14, 0, 13, 12, 0, 0, 7) }))
@@ -187,38 +187,45 @@ function joinSeam(geometry: THREE.BufferGeometry, around: number, up: number) {
   }
 }
 
-/** The nose above the tilted cut. */
-function nose(shrink = 1) {
-  const around = 96, up = 32
+/** A smooth surface that goes all the way round. `at` gives its radius and height for an angle and 0 to 1 from bottom to top. */
+function shell(up: number, at: (angle: number, k: number) => [number, number]) {
+  const around = 96
   const geometry = new THREE.CylinderGeometry(1, 1, 1, around, up, true)
   const p = geometry.getAttribute('position')
   for (let i = 0; i < p.count; i++) {
-    const angle = (1 - (i % (around + 1)) / around) * 360, low = seamAt(angle)
-    const y = low + (TIP - low) * Math.sin((p.getY(i) + 0.5) * Math.PI / 2), r = wallAt(y, angle) * shrink
-    p.setXYZ(i, Math.cos(angle * deg) * r, y - (1 - shrink), Math.sin(angle * deg) * r)
+    const angle = (1 - (i % (around + 1)) / around) * 360
+    const [r, y] = at(angle, p.getY(i) + 0.5)
+    p.setXYZ(i, Math.cos(angle * deg) * r, y, Math.sin(angle * deg) * r)
   }
   geometry.computeVertexNormals()
   joinSeam(geometry, around, up)
   return geometry
 }
 
+/** The nose above the tilted cut. */
+const nose = (shrink = 1) => shell(32, (angle, k) => {
+  const low = seamAt(angle), y = low + (TIP - low) * Math.sin(k * Math.PI / 2)
+  return [wallAt(y, angle) * shrink, y - (1 - shrink)]
+})
+
 /** The wall with its four raised pods. On Crew Dragon each has an arched hollow that the escape engines fire out of. */
 function hull(cargo: boolean) {
-  const around = 432, up = 150
+  const around = 576, up = 200
   const geometry = new THREE.CylinderGeometry(1, 1, 1, around, up, true)
   const p = geometry.getAttribute('position')
   for (let i = 0; i < p.count; i++) {
     const angle = (1 - (i % (around + 1)) / around) * 360
     const y = BOTTOM + (p.getY(i) + 0.5) * (seamAt(angle) - BOTTOM)
     const skin = wallAt(y, angle)
-    const edge = y < 1.6 ? THREE.MathUtils.mapLinear(y, 0.4, 1.6, 0.66, 0.44) : THREE.MathUtils.mapLinear(y, 1.6, 3.12, 0.44, 0.26) // metres from the middle of the pod to its ridge
+    const edge = y < 1.6 ? THREE.MathUtils.mapLinear(y, 0.4, 1.6, 0.72, 0.46) : THREE.MathUtils.mapLinear(y, 1.6, 3.12, 0.46, 0.26) // metres from the middle of the pod to its ridge
     const off = Math.min(...PODS.map((pod) => Math.abs(((angle - pod + 540) % 360) - 180))) * deg * skin // from the nearest pod
-    const high = y > 0.42 ? Math.max(0, podAt(y) - skin) * smooth(seamAt(angle) - y, 0, 0.8) : 0 // ends at the seam
+    const high = y > 0.42 ? Math.max(0, podAt(y) - skin) * smooth(seamAt(angle) - y, 0, 0.5) : 0 // ends at the seam
     let r = skin + high * (cargo ? 0.85 : 1) * (1 - smooth(off, edge * 0.85, edge + 0.32))
-    if (!cargo && y < 1.64) {
-      const inside = (edge - 0.07) * (y > 1.4 ? Math.sqrt(1 - ((y - 1.4) / 0.24) ** 2) : 1)
-      const hollow = (1 - smooth(off, inside * 0.8, inside + 0.001)) * (1 - smooth(y, 1.53, 1.62))
-      r = THREE.MathUtils.lerp(r, Math.min(r, THREE.MathUtils.mapLinear(y, 0.44, 1.55, 1.87, 1.38)), hollow)
+    if (!cargo && y < 1.64) { // the hollow: a flat top with round corners, and sides that spread toward the rim
+      const side = (off - Math.min(0.62, 0.32 + 0.32 * (1.64 - y))) * 0.95 + 0.2, top = y - 1.64 + 0.2
+      const outside = Math.hypot(Math.max(side, 0), Math.max(top, 0)) + Math.min(Math.max(side, top), 0) - 0.2 // metres from its edge
+      const hollow = 1 - smooth(outside, -0.12, 0)
+      r = THREE.MathUtils.lerp(r, Math.min(r, THREE.MathUtils.mapLinear(y, 0.42, 1.55, 1.94, 1.38)), hollow)
     }
     if (y < 0.39) r -= 0.04
     const up = Math.max(y, 0.36) // the metal rim covers the rest
@@ -323,7 +330,7 @@ export function buildDragon(group: THREE.Object3D, y: number, cargo: boolean): (
   const paint = new THREE.MeshStandardMaterial({ map: skin(cargo), roughness: 0.42, metalness: 0.03 })
   const capPaint = white.clone()
   add(body, hull(cargo), paint)
-  add(body, lathe(Array.from({ length: 17 }, (_, i): [number, number] => { const y = BOTTOM + i * 0.019; return [radiusAt(y) + 0.006, y] })), new THREE.MeshStandardMaterial({ color: 0xc4c8cc, roughness: 0.32, metalness: 0.9 })) // bare metal rim
+  add(body, shell(16, (angle, k) => { const y = BOTTOM + k * 0.304; return [wallAt(y, angle) + 0.006, y] }), new THREE.MeshStandardMaterial({ color: 0xc4c8cc, roughness: 0.32, metalness: 0.9 })) // bare metal rim
   const shield = new THREE.MeshStandardMaterial({ color: 0x4a3f38, roughness: 0.95 })
   add(body, lathe([[0.001, -0.16], [0.8, -0.12], [1.4, -0.03], [1.75, 0.05], [1.87, BOTTOM]]), shield)
 
