@@ -325,22 +325,22 @@ const plain = new THREE.MeshStandardMaterial({ color: 0xb2b6bb, roughness: 0.45,
 const TILE_SPAN = 8 // metres of heat shield one texture covers
 const turned = (degrees: number) => (degrees * Math.PI) / 180
 
-/** Black hexagonal tiles, 25 cm across. */
+/** Black hexagonal tiles, 25 cm across, with thin pale gaps. */
 const hexTiles = () => {
   const map = canvasTexture(1024, 1024, (c) => {
-    c.fillStyle = '#6a6a6a' // the gaps
+    c.fillStyle = '#75736f' // the gaps
     c.fillRect(0, 0, 1024, 1024)
     const row = 1024 / 36
     for (let y = 0; y <= 36; y++) for (let x = 0; x <= 32; x++) {
-      const g = 190 + ((x % 32) * 37 + (y % 36) * 61 + (x % 32) * (y % 36) * 13) % 34 // repeats at the edges
+      const g = 26 + ((x % 32) * 37 + (y % 36) * 61 + (x % 32) * (y % 36) * 13) % 6 // repeats at the edges
       c.fillStyle = `rgb(${g},${g},${g})`
       c.beginPath()
-      for (let k = 0; k < 6; k++) c.lineTo(x * 32 + (y % 2) * 16 + Math.sin((k * Math.PI) / 3) * 17, y * row + Math.cos((k * Math.PI) / 3) * 17.5)
+      for (let k = 0; k < 6; k++) c.lineTo(x * 32 + (y % 2) * 16 + Math.sin((k * Math.PI) / 3) * 17.5, y * row + Math.cos((k * Math.PI) / 3) * 18)
       c.fill()
     }
   })
   map.wrapT = THREE.RepeatWrapping
-  return new THREE.MeshStandardMaterial({ map, color: 0x292a2d, roughness: 0.72, metalness: 0.05 })
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.72, metalness: 0.05 })
 }
 
 /** The upper stage, from photos of the V3 ships: +x is the tiled side, -x faces the tower. Heights are metres above the skirt. */
@@ -348,22 +348,34 @@ function buildShip(group: THREE.Group, r: number, L: number): Ship {
   const flaps: Flap[] = []
   const ship = steel(21)
   const tiles = hexTiles()
-  const NOSE = 38
-  const at = (y: number) => (y < NOSE ? r : r * Math.max(0, 1 - ((y - NOSE) / 14) ** 2) ** 0.82) // radius of the hull
+  const NOSE = 38, CAP = 51.568 // the tip above CAP is part of a ball, 1 m in radius. The plasma in effects.ts has the same shape
+  const at = (y: number) => (y < NOSE ? r : y > CAP ? Math.sqrt(Math.max(0, 1 - (y - 51) ** 2)) : r * (1 - ((y - NOSE) / 14.513) ** 2) ** 0.82) // radius of the hull
   const hull = (from: number, to: number, grow = 0): [number, number][] => {
     const heights = from < NOSE ? [from] : []
-    const start = Math.max(from, NOSE), n = Math.ceil((to - start) * 1.7)
+    const start = Math.max(from, NOSE), n = Math.ceil((to - start) * 1.7) + 2
     for (let i = 0; i <= n; i++) heights.push(start + (to - start) * (1 - (1 - i / n) ** 1.5)) // closer together at the tip
     return heights.map((y) => [Math.max(0.001, at(y) + grow * Math.min(1, at(y))), y])
   }
-  // Tiles over a part of the hull, reaching `half` degrees to each side of the middle of the belly
+  // Tiles over a part of the hull, reaching `half` degrees to each side of the middle of the belly.
+  // They shrink with the hull in both directions, so they stay regular, and have their true size halfway up the part.
   const shielded = (from: number, to: number, half: number) => {
     const points = hull(from, to, 0.07)
     const g = new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), Math.ceil(half / 4.5), turned(90 - half), turned(2 * half))
     const uv = g.getAttribute('uv')
+    const size = Math.sqrt(at(from) * at(to))
     let run = from
-    const along = points.map(([x, y], i) => (run += i ? Math.hypot(x - points[i - 1][0], y - points[i - 1][1]) : 0))
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, ((uv.getX(i) - 0.5) * turned(2 * half) * r) / TILE_SPAN, along[i % points.length] / TILE_SPAN)
+    const along = points.map(([x, y], i) => (run += i ? (Math.hypot(x - points[i - 1][0], y - points[i - 1][1]) * size * 2) / (x + points[i - 1][0]) : 0))
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, ((uv.getX(i) - 0.5) * turned(2 * half) * size) / TILE_SPAN, along[i % points.length] / TILE_SPAN)
+    return g
+  }
+  const cap = () => {
+    const edge = Math.asin(at(CAP)), points = Array.from({ length: 9 }, (_, i) => edge * (1 - i / 8))
+    const g = new THREE.LatheGeometry(points.map((a) => new THREE.Vector2(Math.max(0.001, Math.sin(a) * 1.07), 51 + Math.cos(a))), 80)
+    const uv = g.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) {
+      const away = points[i % 9] / TILE_SPAN, around = uv.getX(i) * Math.PI * 2 // spread out flat from the tip
+      uv.setXY(i, Math.sin(around) * away, Math.cos(around) * away)
+    }
     return g
   }
   // A piece of the hull, with the steel running on from one piece to the next
@@ -384,7 +396,8 @@ function buildShip(group: THREE.Group, r: number, L: number): Ship {
   group.add(load)
   add(group, lathe(hull(NOSE, 51)), ship, 0, L) // tiles cover the tip
   // The tiles reach past the sides, further round on the nose, and cover the whole tip
-  add(group, mergeGeometries([shielded(0.1, 39.5, 105), shielded(39.5, 51, 128), shielded(50.9, 52, 180)]), tiles, 0, L)
+  const rings = [39.45, 44, 46.4, 48, 49.2, 50.1, 50.9] // fewer tiles go around each ring than the one below
+  add(group, mergeGeometries([shielded(0.1, 39.5, 105), ...rings.slice(1).map((y, i) => shielded(rings[i], y, 128)), shielded(50.85, CAP, 180), cap()]), tiles, 0, L)
   const layout = engineLayout('ship')
   engineBay(group, r, L, 3.4, 12)
   addEngines(group, 'raptor', layout.slice(0, 3), L + SHIP_EXIT)

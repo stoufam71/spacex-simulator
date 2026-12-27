@@ -285,8 +285,9 @@ export class Plasma {
         varying vec3 vP;
         const float STEPS = 20.0;
         float hull(float y) {
-          float k = clamp((y - 38.0) / 14.0, 0.0, 1.0);
-          return uRadius * pow(1.0 - k * k, 0.62);
+          if (y > 51.568) return sqrt(max(0.0, 1.0 - (y - 51.0) * (y - 51.0)));
+          float k = clamp((y - 38.0) / 14.513, 0.0, 1.0);
+          return uRadius * pow(1.0 - k * k, 0.82);
         }
         void main() {
           vec3 ray = normalize(vP - uEye) + 1e-6;
