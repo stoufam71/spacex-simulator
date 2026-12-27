@@ -151,6 +151,7 @@ h2 { font-size: 28px; line-height: 1.15; }
   #models h1, #about { display: none; }
   #models fieldset { grid-template-columns: 1fr 1fr; }
 }
+@media (orientation: portrait) and (max-width: 900px) { #menu { inset: auto 0 0; width: 100%; max-height: 60%; } }
 @media (max-height: 940px) {
   #setup { gap: 11px; padding-block: 14px; }
   h1 { font-size: 38px; }

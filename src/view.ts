@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { Debris, Jets, Plasma, Plume, Satellites, Smoke, Wake } from './effects.ts'
 import type { Hangar } from './hangar.ts'
+import { $ } from './hud.ts'
 import { buildRocket, engineLayout, SLOT, type Rocket } from './rockets.ts'
 import { airDensity, baseX, baseY, fullThrust, returning, speed, upperPower, type State } from './sim.ts'
 import { buildSite, type Site } from './sites.ts'
@@ -346,6 +347,7 @@ export class View {
     let fov = 40
     let end = 120_000 // nothing farther than this is drawn
     const height = baseY(s) - v.target.y
+    const above = mode === 'Menu' ? 1 - $('menu').offsetHeight / innerHeight : 0 // share of the window over the menu, on an upright phone
 
     if (mode === 'Onboard') {
       near = 0.3
@@ -364,9 +366,11 @@ export class View {
       const target = new THREE.Vector3(cx, cy, 0)
       if (mode === 'Menu') {
         const a = 0.35 + Math.sin(this.time * 0.05) * 0.5
-        want.set(Math.sin(a), 0.03, Math.cos(a)).multiplyScalar(length * 1.75)
-        target.x += length * 0.44 * Math.cos(a) // leave room for the menu on the right
-        target.z -= length * 0.44 * Math.sin(a)
+        want.set(Math.sin(a), 0.03, Math.cos(a)).multiplyScalar(length * (above ? 1.7 / above : 1.75))
+        if (!above) {
+          target.x += length * 0.44 * Math.cos(a) // leave room for the menu on the right
+          target.z -= length * 0.44 * Math.sin(a)
+        }
         want.y -= length * 0.2
       } else if (ground) {
         const x = returning(s) ? v.target.x : 0
@@ -404,6 +408,7 @@ export class View {
       }
       this.camera.up.set(0, 1, 0)
       this.camera.lookAt(target)
+      if (above) this.camera.rotateX(-Math.atan((1 - above) * Math.tan((fov * Math.PI) / 360))) // centres the rocket over the menu
     }
 
     // Shake from engines, air and blasts
