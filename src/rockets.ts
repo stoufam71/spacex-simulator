@@ -1,8 +1,10 @@
 // Rocket models, built from code. A model's origin is the bottom of the booster, +y points to the nose.
 import * as THREE from 'three'
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
+import { buildDragon, buildDragonRocket, buildStage } from './capsule.ts'
+import { ON_TOP } from './dragon.ts'
 import { buildLander } from './lander.ts'
-import { inOrbit, upperPower, type State } from './sim.ts'
+import { inOrbit, upperBase, upperPower, type State } from './sim.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
 
 /** Engine positions in metres, ordered so the first n are the ones lit when n engines burn. */
@@ -14,6 +16,8 @@ export function engineLayout(id: VehicleId): [number, number][] {
     })
   if (id === 'starship') return [...ring(3, 1.1, 0.5), ...ring(10, 2.5), ...ring(20, 4.4)] // the outer ring overhangs the hull
   if (id === 'ship' || id === 'hls') return [...ring(3, 1, Math.PI / 3), ...ring(3, 2.7)]
+  if (id === 'upper') return [[0, 0]]
+  if (id === 'dragon') return ring(4, 1, Math.PI / 4)
   const outer = ring(8, 1.25)
   return [[0, 0], outer[0], outer[4], outer[1], outer[2], outer[3], outer[5], outer[6], outer[7]]
 }
@@ -477,8 +481,11 @@ const foreSteel = new THREE.MeshStandardMaterial({ color: 0xb2b6bb, roughness: 0
 
 const FIN_TURN = 0.45 // radians, the furthest a grid fin turns
 
-/** `lander`: the stack carries the Moon lander instead of the usual ship. */
-export function buildRocket(id: VehicleId, lander = false): Rocket {
+/** What flies on top of the stack instead of the usual ship or fairing. */
+export type Top = 'moon' | 'crew' | 'cargo'
+
+export function buildRocket(id: VehicleId, load?: Top): Rocket {
+  if (id === 'upper' || id === 'dragon') return buildDragonRocket(id, load === 'cargo')
   const v = VEHICLES[id]
   const booster = new THREE.Group()
   const upper = new THREE.Group()
@@ -497,7 +504,7 @@ export function buildRocket(id: VehicleId, lander = false): Rocket {
   let burn = 0 // engine glow, fades with the flame after touchdown
 
   const layout = engineLayout(id)
-  const small = id === 'falcon'
+  const small = id === 'falcon', dragon = small && load !== undefined
   const er = small ? ENGINES.merlin.r : ENGINES.raptor.r
   const glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff })
   const glows = new THREE.InstancedMesh(new THREE.CircleGeometry(er * 0.9, 20).rotateX(Math.PI / 2), glowMaterial, layout.length)
@@ -596,18 +603,23 @@ export function buildRocket(id: VehicleId, lander = false): Rocket {
 
     const clean = new THREE.MeshStandardMaterial({ map: white(), roughness: 0.38, metalness: 0.05 })
     const paint = new THREE.MeshStandardMaterial({ color: 0xe4e6e7, roughness: 0.42, metalness: 0.03 })
-    const tank = 9.4, wide = 2.6 // the visible part of the upper stage, and the fairing's radius
-    add(upper, tube(r, tank), clean, 0, L + tank / 2)
-    addEngines(upper, 'merlinVacuum', [[0, 0]], L - 3)
-    // Fairing, 13.1 m: a curved flare, a straight part and a blunt nose with a grey tip
-    const tip = (from: number): Outline => Array.from({ length: 21 }, (_, i) => {
-      const t = from + (1 - from) * Math.sin((i / 20) * (Math.PI / 2)) // closer together at the tip
-      return [Math.max(0.001, wide * (1 - t * t) ** 0.58), 8.2 + 4.9 * t]
-    })
-    add(upper, lathe([[r, 0], [1.98, 0.18], [2.3, 0.7], [2.52, 1.3], [wide, 1.9], ...tip(0)]), paint, 0, L + tank)
-    add(upper, lathe(tip(0.93)), new THREE.MeshStandardMaterial({ color: 0x5a5e62, roughness: 0.6 }), 0, L + tank + 0.015)
-    add(upper, mergeGeometries([-1, 1].map((side) => box(0.03, 6.3, 0.03).translate(0, tank + 5.05, side * wide))), bayPlate, 0, L) // seam between the halves
-    add(upper, mergeGeometries(pushers(0.1, 0.75)), paint, 0, L)
+    if (dragon) {
+      buildStage(upper, upperBase(id), load !== 'cargo')
+      buildDragon(upper, upperBase(id) + ON_TOP, load === 'cargo')(null, 0)
+    } else {
+      const tank = 9.4, wide = 2.6 // the visible part of the upper stage, and the fairing's radius
+      add(upper, tube(r, tank), clean, 0, L + tank / 2)
+      addEngines(upper, 'merlinVacuum', [[0, 0]], L - 3)
+      // Fairing, 13.1 m: a curved flare, a straight part and a blunt nose with a grey tip
+      const tip = (from: number): Outline => Array.from({ length: 21 }, (_, i) => {
+        const t = from + (1 - from) * Math.sin((i / 20) * (Math.PI / 2)) // closer together at the tip
+        return [Math.max(0.001, wide * (1 - t * t) ** 0.58), 8.2 + 4.9 * t]
+      })
+      add(upper, lathe([[r, 0], [1.98, 0.18], [2.3, 0.7], [2.52, 1.3], [wide, 1.9], ...tip(0)]), paint, 0, L + tank)
+      add(upper, lathe(tip(0.93)), new THREE.MeshStandardMaterial({ color: 0x5a5e62, roughness: 0.6 }), 0, L + tank + 0.015)
+      add(upper, mergeGeometries([-1, 1].map((side) => box(0.03, 6.3, 0.03).translate(0, tank + 5.05, side * wide))), bayPlate, 0, L) // seam between the halves
+      add(upper, mergeGeometries(pushers(0.1, 0.75)), paint, 0, L)
+    }
   } else if (id === 'hls') {
     stand = buildLander(booster, r, 0)
   } else if (id === 'ship') {
@@ -646,7 +658,7 @@ export function buildRocket(id: VehicleId, lander = false): Rocket {
     lines.push(box(0.4, 31.5, 0.7).translate(-r, 52.2, 0).toNonIndexed()) // raceway
     add(booster, mergeGeometries(lines), plain)
 
-    if (lander) buildLander(upper, r, L)(0, 0)
+    if (load === 'moon') buildLander(upper, r, L)(0, 0)
     else flaps = buildShip(upper, r, L).flaps
   }
 
@@ -658,7 +670,7 @@ export function buildRocket(id: VehicleId, lander = false): Rocket {
 
   return {
     id, booster, upper,
-    stackLength: small ? L + 22.5 : L + 52,
+    stackLength: dragon ? L + 17.7 : small ? L + 22.5 : L + 52,
     upperNozzle: { y: small ? L - 3 : L, r: small ? 1.3 : 3.2 },
     finTips: finAngles.map((a) => new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(r + (small ? 2.1 : 4.2)).setY(finY)),
     pose(s, dt) {

@@ -1,0 +1,478 @@
+// Dragon, its trunk and parachutes, Falcon's upper stage under it, and the space station. Shapes and markings follow NASA's photos.
+// The capsule's origin is the middle of its heat shield, +y points to the nose. Angles go around the hull from +x toward +z.
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { ON_TOP } from './dragon.ts'
+import { add, addEngines, box, dark, engineLayout, lathe, metal, tube, WIND_DOWN, type Rocket } from './rockets.ts'
+import type { State } from './sim.ts'
+import { deg, VEHICLES } from './vehicles.ts'
+
+const clamp = THREE.MathUtils.clamp, smooth = THREE.MathUtils.smoothstep
+const BOTTOM = 0.1, SEAM = 3.1 // the wall's lower end, and where the nose cap opens
+const TRUNK = 3.7
+const HATCH = 90 // degrees: the side with the hatch, windows and white half of the trunk. The cap's hinge and the solar cells are opposite.
+const PODS = [28, 152, 208, 332] // the escape engines, a pair on each flank
+const CLUSTERS = [57, 123, 237, 303] // three small thrusters in each
+const WALL: [number, number][] = [[1.87, BOTTOM], [1.96, 0.16], [2, 0.28], [1.99, 0.42], [1.93, 0.9], [1.79, 1.5], [1.61, 2.1], [1.43, 2.6], [1.22, SEAM]] // radius, height
+const POD: [number, number][] = [[1.99, 0.42], [1.99, 0.9], [1.95, 1.4], [1.86, 1.85], [1.68, 2.3], [1.46, 2.7], [1.22, SEAM]]
+const CAP: [number, number][] = [[1.22, 0], [1.13, 0.3], [0.99, 0.6], [0.78, 0.9], [0.5, 1.13], [0.22, 1.25], [0.001, 1.28]]
+
+/** Radius of an outline at a height. */
+function outline(points: [number, number][]) {
+  const p = new THREE.CatmullRomCurve3(points.map(([r, y]) => new THREE.Vector3(r, y, 0))).getSpacedPoints(120)
+  return (y: number) => {
+    const i = p.findIndex((q) => q.y >= y)
+    if (i < 1) return p[i < 0 ? 120 : 0].x
+    const a = p[i - 1], b = p[i]
+    return a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y)
+  }
+}
+const radiusAt = outline(WALL), podAt = outline(POD)
+
+function picture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  draw(canvas.getContext('2d')!)
+  const map = new THREE.CanvasTexture(canvas)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.wrapS = THREE.RepeatWrapping
+  map.anisotropy = 8
+  return map
+}
+
+/** NASA's red worm, 100 wide and 27 high around the middle. */
+function worm(c: CanvasRenderingContext2D) {
+  c.save()
+  c.scale(100 / 246, 100 / 246)
+  c.translate(-123, -34)
+  c.strokeStyle = '#c8372d'
+  c.lineWidth = 15
+  c.lineCap = c.lineJoin = 'round'
+  for (const path of ['M0 68V12Q0 0 10 0Q18 0 22 10L36 58Q40 68 48 68Q58 68 58 56V0', 'M78 68L96 8Q100 0 104 8L122 68', 'M186 0H156Q140 0 140 17T156 34H170Q186 34 186 51T170 68H140', 'M202 68L220 8Q224 0 228 8L246 68']) c.stroke(new Path2D(path))
+  c.restore()
+}
+
+/** NASA's round blue badge, 100 wide. */
+function badge(c: CanvasRenderingContext2D) {
+  c.fillStyle = '#1d4f9e'
+  c.beginPath(); c.arc(0, 0, 50, 0, 7); c.fill()
+  c.strokeStyle = '#fff'
+  c.lineWidth = 2
+  c.beginPath(); c.ellipse(0, 0, 44, 15, -0.5, 0, 7); c.stroke()
+  c.fillStyle = '#fff'
+  c.font = '700 30px Georgia, serif'
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  c.fillText('NASA', 0, 1)
+  c.strokeStyle = '#d8352a'
+  c.lineWidth = 5
+  c.stroke(new Path2D('M-54 14C-20 2 20-8 52-34M-46 20C-10 14 20 18 40 34'))
+}
+
+/** The capsule's skin, unrolled: windows, hatch, thruster openings and markings. */
+const skin = (cargo: boolean) => picture(4096, 2048, (c) => {
+  const tall = 2048 / (SEAM - BOTTOM)
+  c.fillStyle = '#eceeef'
+  c.fillRect(0, 0, 4096, 2048)
+  /** Draws in centimetres around a point on the hull, x to the right as seen from outside. */
+  const on = (angle: number, up: number, draw: () => void) => {
+    for (const x of angle < 10 ? [0, 4096] : [(1 - angle / 360) * 4096]) { // twice across the join
+      c.save()
+      c.translate(x, (SEAM - up) * tall)
+      c.scale(4096 / (2 * Math.PI * radiusAt(up)) / 100, tall / 100)
+      draw()
+      c.restore()
+    }
+  }
+  const line = (color: string, width: number, draw: () => void) => { c.strokeStyle = color; c.lineWidth = width; c.beginPath(); draw(); c.stroke() }
+  const oval = (x: number, y: number, w: number, h: number, turn = 0) => { c.beginPath(); c.ellipse(x, y, w, h, turn, 0, 7) }
+
+  // Joints of the panels
+  c.fillStyle = 'rgba(90,96,104,.3)'
+  c.fillRect(0, (SEAM - 0.4) * tall, 4096, 3)
+  c.fillRect(0, (SEAM - 2.86) * tall, 4096, 2)
+  for (const a of [0, 180]) for (const side of [-7, 7]) for (let up = 0.55; up < 2.7; up += 0.07) on(a + side, up, () => { c.fillStyle = 'rgba(90,96,104,.4)'; oval(0, 0, 0.7, 0.7); c.fill() }) // rivets between the pods
+
+  for (const a of CLUSTERS) on(a, 1.03, () => {
+    const out = a === 57 || a === 237 ? 1 : -1 // toward the pod
+    const nozzle = (x: number, y: number, w: number, h: number, turn: number) => {
+      c.fillStyle = '#8f9499'
+      oval(x, y, w + 1.2, h + 1.2, turn); c.fill()
+      const deep = c.createLinearGradient(x, y - h, x, y + h)
+      deep.addColorStop(0, '#08090b')
+      deep.addColorStop(1, '#3b4046')
+      c.fillStyle = deep
+      oval(x, y, w, h, turn); c.fill()
+    }
+    line('rgba(110,108,98,.55)', 0.8, () => { c.rect(-22, -24, 44, 44); c.rect(out * 31 - 13, 14, 26, 26) })
+    nozzle(-7.5, -1, 7.5, 13.5, 0.55)
+    nozzle(7.5, -1, 7.5, 13.5, -0.55)
+    nozzle(out * 31, 27, 7, 9.5, out * 0.3)
+  })
+  for (const a of [2, 178]) on(a, 2.72, () => { line('rgba(110,108,98,.5)', 0.8, () => c.rect(-12, -14, 24, 28)); c.fillStyle = '#0d0f12'; oval(0, 0, 7, 9); c.fill() })
+
+  // Hatch, with a window on either side
+  on(HATCH, 1.6, () => {
+    line('rgba(70,76,84,.75)', 1.1, () => c.roundRect(-58, -64, 116, 128, 20))
+    line('rgba(90,96,104,.6)', 0.8, () => c.roundRect(18, -4, 20, 20, 3))
+    c.fillStyle = '#15181c'
+    oval(28, 6, 6, 5); c.fill()
+  })
+  if (!cargo) for (const a of [HATCH - 32, HATCH + 32]) on(a, 1.72, () => {
+    c.fillStyle = '#c9cccf'
+    oval(0, 0, 23, 31); c.fill()
+    c.fillStyle = '#4b5156'
+    oval(0, 0, 20.5, 28.5); c.fill()
+    const glass = c.createLinearGradient(-15, -25, 15, 25)
+    glass.addColorStop(0, '#59656a')
+    glass.addColorStop(0.45, '#262d31')
+    glass.addColorStop(1, '#101417')
+    c.fillStyle = glass
+    oval(0, 0, 17.5, 25.5); c.fill()
+  })
+
+  // Covers of the escape engines, up in their hollows
+  if (!cargo) for (const a of PODS) on(a, 1.6, () => line('rgba(70,76,84,.75)', 0.9, () => { c.ellipse(-15, 0, 14, 12, 0, 0, 7); c.moveTo(29, 0); c.ellipse(15, 0, 14, 12, 0, 0, 7) }))
+
+  on(HATCH, 0.68, () => {
+    c.fillStyle = '#262b31'
+    c.fill(new Path2D('M-30-27C-14-26 2-22 12-14L27-10L33-4L20-5L8-4L17 1L4-1L-7 2L-3-4L-17-1L-10-8L-24-7L-14-13Z'))
+    c.font = '600 11px Arial, sans-serif'
+    c.letterSpacing = '4px'
+    c.textAlign = 'center'
+    c.fillText('DRAGON', 2, 16)
+  })
+  on(270, 0.72, () => { // the X with its long tail
+    c.scale(0.8, 0.8)
+    c.translate(-9, 0)
+    c.fillStyle = '#23272c'
+    c.fill(new Path2D('M-19-9H-9L13 11H3ZM-23 11H-14C0-3 18-12 46-15C16-14-8-5-23 11Z'))
+  })
+  for (const a of [252, 288]) on(a, 0.86, () => {
+    line('rgba(60,66,74,.8)', 1, () => c.roundRect(-15, -23, 30, 46, [3, 12, 12, 3]))
+    c.fillStyle = '#6d747c'
+    for (const x of [-10, 0, 10]) for (const y of [-17, 17]) { oval(x, y, 1.5, 1.5); c.fill() }
+    for (const x of [-10, 10]) for (const y of [-6, 6]) { oval(x, y, 1.5, 1.5); c.fill() }
+  })
+  for (const a of [28, 208]) on(a, 2.32, () => { c.scale(0.5, 0.5); worm(c) })
+  for (const a of [152, 332]) on(a, 2.32, () => {
+    for (let i = 0; i < 13; i++) { c.fillStyle = i % 2 ? '#f3f3f3' : '#b22234'; c.fillRect(-23, -12 + i * 1.85, 46, 1.9) }
+    c.fillStyle = '#3c3b6e'
+    c.fillRect(-23, -12, 19, 13)
+  })
+  for (const a of [0, 180]) on(a, 2.3, () => { c.scale(0.24, 0.24); badge(c) })
+})
+
+/** The wall with its four raised pods. On Crew Dragon each has an arched hollow that the escape engines fire out of. */
+function hull(cargo: boolean) {
+  const around = 432, up = 150
+  const geometry = new THREE.CylinderGeometry(1, 1, 1, around, up, true)
+  const p = geometry.getAttribute('position')
+  for (let i = 0; i < p.count; i++) {
+    const y = BOTTOM + (p.getY(i) + 0.5) * (SEAM - BOTTOM)
+    const angle = (1 - (i % (around + 1)) / around) * 360
+    const skin = radiusAt(y)
+    const edge = y < 1.9 ? THREE.MathUtils.mapLinear(y, 0.4, 1.9, 1, 0.4) : THREE.MathUtils.mapLinear(y, 1.9, SEAM, 0.4, 0.22) // metres from the middle of the pod to its ridge
+    const off = Math.min(...PODS.map((pod) => Math.abs(((angle - pod + 540) % 360) - 180))) * deg * skin // from the nearest pod
+    let r = skin + Math.max(0, podAt(y) - skin) * (cargo ? 0.75 : 1) * (1 - smooth(off, edge * 0.85, edge + 0.4))
+    if (!cargo && y < 1.92) {
+      const inside = edge * (y > 1.5 ? Math.sqrt(1 - ((y - 1.5) / 0.42) ** 2) : 1)
+      const hollow = (1 - smooth(off, inside * 0.6, inside + 0.001)) * (1 - smooth(y, 1.62, 1.92))
+      r = THREE.MathUtils.lerp(r, Math.min(r, THREE.MathUtils.mapLinear(y, 0.42, 1.8, 1.97, 1.5)), hollow)
+    }
+    if (y < 0.39) r -= 0.04
+    p.setXYZ(i, Math.cos(angle * deg) * r, Math.max(y, 0.36), Math.sin(angle * deg) * r) // the metal rim covers the rest
+  }
+  geometry.computeVertexNormals()
+  const n = geometry.getAttribute('normal') // the same on both sides of the join
+  for (let k = 0; k <= up; k++) {
+    const a = k * (around + 1), b = a + around
+    const v = new THREE.Vector3(n.getX(a) + n.getX(b), n.getY(a) + n.getY(b), n.getZ(a) + n.getZ(b)).normalize()
+    n.setXYZ(a, v.x, v.y, v.z)
+    n.setXYZ(b, v.x, v.y, v.z)
+  }
+  return geometry
+}
+
+const around = (angle: number, r: number, y: number) => new THREE.Vector3(Math.cos(angle * deg) * r, y, Math.sin(angle * deg) * r)
+/** Where the escape engines blow out: two in the hollow of each pod. */
+export const escapeNozzles = () => PODS.flatMap((a) => [-5, 5].map((off) => ({ at: around(a + off, 1.78, 1.55), way: around(a + off, 0.42, -1) })))
+/** The four thrusters under the nose cap that brake it out of orbit. */
+export const brakeNozzles = () => [45, 135, 225, 315].map((a) => ({ at: around(a, 0.97, SEAM + 0.05), way: around(a, 0.2, 1) }))
+/** Gas for each way it moves near the station, with its nose to the east. */
+export const drift = () => ({
+  east: CLUSTERS.map((a) => ({ at: around(a, 1.95, 0.95), way: around(a, 0.5, -1) })),
+  west: brakeNozzles(),
+  up: [57, 303].map((a) => ({ at: around(a, 1.92, 1.1), way: new THREE.Vector3(1, 0, Math.sin(a * deg) * 0.4) })),
+  down: [123, 237].map((a) => ({ at: around(a, 1.92, 1.1), way: new THREE.Vector3(-1, 0, Math.sin(a * deg) * 0.4) })),
+})
+
+let shared: ReturnType<typeof makeParts> | null = null
+function makeParts() {
+  const white = new THREE.MeshStandardMaterial({ color: 0xe9ebec, roughness: 0.42, metalness: 0.03 })
+  const cells = picture(1024, 512, (c) => {
+    c.fillStyle = '#07090f'
+    c.fillRect(0, 0, 1024, 512)
+    for (let i = 0; i < 28; i++) for (let k = 0; k < 14; k++) {
+      const v = 14 + Math.random() * 9
+      c.fillStyle = `rgb(${v},${v + 3},${v + 15})`
+      c.fillRect(i * 36.6 + 2, k * 36.6 + 2, 32.6, 32.6)
+    }
+    c.fillStyle = '#5d646d'
+    for (let i = 1; i < 9; i++) c.fillRect(i * 113.8 - 1, 0, 2, 512)
+    c.fillStyle = '#878e97'
+    c.fillRect(0, 255, 1024, 3)
+  })
+  const radiator = picture(1024, 512, (c) => { // the trunk's white half: narrow panels, and an opening beside the fin
+    c.fillStyle = '#e9ebec'
+    c.fillRect(0, 0, 1024, 512)
+    c.fillStyle = 'rgba(90,96,104,.3)'
+    for (let i = 1; i < 18; i++) c.fillRect(i * 56.9, 0, 1.5, 512)
+    for (const y of [10, 500]) for (let i = 0; i < 72; i++) c.fillRect(i * 14.2, y, 3, 3)
+    c.fillStyle = '#c9cdd1'
+    c.fillRect(588, 190, 44, 52)
+    c.fillStyle = '#17191c'
+    c.fillRect(597, 199, 26, 34)
+  })
+  const looks = new Map<boolean, THREE.Texture>()
+  const canopy = picture(1024, 256, (c) => {
+    for (let i = 0; i < 32; i++) {
+      c.fillStyle = i % 4 < 2 ? '#e8612c' : '#f1efe9'
+      c.fillRect(i * 32, 0, 32, 256)
+      c.fillStyle = 'rgba(70,40,30,.25)'
+      c.fillRect(i * 32, 0, 2, 256)
+    }
+    c.fillStyle = 'rgba(40,20,10,.35)'
+    for (const y of [40, 96, 160]) c.fillRect(0, y, 1024, 3)
+  })
+  return {
+    white, skin: (cargo: boolean) => looks.get(cargo) ?? looks.set(cargo, skin(cargo)).get(cargo)!,
+    radiator: new THREE.MeshStandardMaterial({ map: radiator, roughness: 0.45, side: THREE.DoubleSide }), solar: new THREE.MeshStandardMaterial({ map: cells, roughness: 0.25, metalness: 0.4, side: THREE.DoubleSide }),
+    cloth: new THREE.MeshStandardMaterial({ map: canopy, roughness: 0.85, side: THREE.DoubleSide }),
+    lines: new THREE.LineBasicMaterial({ color: 0xd9d6cc, transparent: true, opacity: 0.75 }),
+  }
+}
+
+/** One parachute that hangs above its origin. */
+function chute(r: number, line: number) {
+  const { cloth, lines } = shared!
+  const g = new THREE.Group()
+  const top = new THREE.SphereGeometry(r, 48, 14, 0, Math.PI * 2, 0.1, Math.PI * 0.46).scale(1, 0.72, 1)
+  const p = top.getAttribute('position')
+  for (let i = 0; i < p.count; i++) { // the panels bulge between the seams
+    const x = p.getX(i), z = p.getZ(i), k = 1 + 0.03 * Math.abs(Math.sin(Math.atan2(z, x) * 12)) * (Math.hypot(x, z) / r)
+    p.setXYZ(i, x * k, p.getY(i), z * k)
+  }
+  top.computeVertexNormals()
+  add(g, top, cloth, 0, line)
+  const ends: number[] = []
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2
+    ends.push(0, 0, 0, Math.cos(a) * r, line, Math.sin(a) * r)
+  }
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(ends, 3)), lines))
+  return g
+}
+
+/** Builds Dragon with its heat shield at height `y`. Returns a function that poses its moving parts. */
+export function buildDragon(group: THREE.Object3D, y: number, cargo: boolean): (s: State | null, dt: number) => void {
+  const { white, solar, radiator, skin } = (shared ??= makeParts())
+  const body = new THREE.Group()
+  body.position.y = y
+  body.name = 'dragon'
+  group.add(body)
+
+  const paint = new THREE.MeshStandardMaterial({ map: skin(cargo), roughness: 0.42, metalness: 0.03 })
+  const capPaint = white.clone()
+  add(body, hull(cargo), paint)
+  add(body, lathe(Array.from({ length: 17 }, (_, i): [number, number] => { const y = BOTTOM + i * 0.019; return [radiusAt(y) + 0.006, y] })), new THREE.MeshStandardMaterial({ color: 0xc4c8cc, roughness: 0.32, metalness: 0.9 })) // bare metal rim
+  const shield = new THREE.MeshStandardMaterial({ color: 0x4a3f38, roughness: 0.95 })
+  add(body, lathe([[0.001, -0.16], [0.8, -0.12], [1.4, -0.03], [1.75, 0.05], [1.87, BOTTOM]]), shield)
+
+  // Under the cap: the bulkhead with its four thrusters, and the docking ring with its three petals
+  add(body, lathe([[0.72, SEAM + 0.02], [1.21, SEAM - 0.02]]), white)
+  // The arm that feeds the capsule from the trunk, beside the hatch
+  const arm = add(body, new THREE.CapsuleGeometry(0.17, 0.62, 6, 20).scale(1.15, 1, 0.75), white, 0, 0.32)
+  arm.position.copy(around(HATCH - 26, 1.97, 0.3))
+  arm.rotation.y = (90 - (HATCH - 26)) * deg
+  add(body, lathe([[0.45, SEAM - 0.1], [0.62, SEAM - 0.1], [0.62, SEAM + 0.42], [0.74, SEAM + 0.44], [0.74, SEAM]]), metal)
+  add(body, new THREE.CircleGeometry(0.62, 40).rotateX(-Math.PI / 2), dark, 0, SEAM - 0.08)
+  add(body, mergeGeometries([30, 150, 270].map((a) => box(0.06, 0.34, 0.42).rotateZ(0.35).translate(0.6, SEAM + 0.56, 0).rotateY(-a * deg))), metal)
+  add(body, mergeGeometries(brakeNozzles().map(({ at }) => new THREE.CylinderGeometry(0.15, 0.09, 0.12, 20, 1, true).translate(at.x, at.y, at.z))), new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.6, side: THREE.DoubleSide }))
+
+  // The cap swings open on the side away from the hatch
+  const cap = new THREE.Group()
+  cap.position.set(0, SEAM, -1.2)
+  const curve = new THREE.CatmullRomCurve3(CAP.map(([r, h]) => new THREE.Vector3(r, h, 0))).getSpacedPoints(28).map((p) => [Math.max(0.001, p.x), p.y] as [number, number])
+  add(cap, lathe(curve), capPaint, 0, 0, 1.2)
+  add(cap, box(0.2, 0.06, 0.05).rotateX(-0.35), dark, 0, 0.2, 2.35)
+  add(cap, lathe(curve.map(([r, h]) => [r * 0.96, h * 0.97])), new THREE.MeshStandardMaterial({ color: 0xb9bdc2, roughness: 0.8, side: THREE.BackSide }), 0, 0, 1.2)
+  add(cap, new THREE.TorusGeometry(1.215, 0.022, 8, 72).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x7d2a1e, roughness: 0.6 }), 0, 0, 1.2)
+  body.add(cap)
+
+  // Trunk: solar cells on one half, white radiators on the other
+  const trunk = new THREE.Group()
+  const half = (from: number) => new THREE.CylinderGeometry(1.86, 1.84, TRUNK + 0.06, 48, 1, true, from, Math.PI).translate(0, (0.06 - TRUNK) / 2, 0)
+  add(trunk, half(Math.PI / 2), solar)
+  add(trunk, half(-Math.PI / 2), radiator)
+  add(trunk, new THREE.CylinderGeometry(1.78, 1.78, TRUNK - 0.1, 48, 1, true), new THREE.MeshStandardMaterial({ color: 0x6f757c, roughness: 0.7, side: THREE.BackSide }), 0, -TRUNK / 2)
+  add(trunk, new THREE.TorusGeometry(1.86, 0.04, 8, 72).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a3a24, roughness: 0.7 }), 0, 0.07)
+  add(trunk, mergeGeometries([[0, 1.865], [-TRUNK, 1.845]].map(([h, r]) => new THREE.TorusGeometry(r, 0.022, 8, 72).rotateX(Math.PI / 2).translate(0, h, 0))), dark)
+  const fin = new THREE.Shape([[0, -0.2], [0.05, -0.2], [0.7, -1.7], [0.72, -3.5], [0.62, -3.64], [0, -3.64]].map(([a, b]) => new THREE.Vector2(a, b)))
+  const blade = (angle: number, off: number) => new THREE.ExtrudeGeometry(fin, { depth: 0.05, bevelEnabled: false }).translate(1.82, 0, off).rotateY(-angle * deg)
+  const cells = new THREE.MeshStandardMaterial({ color: 0x0b0d14, roughness: 0.3, metalness: 0.4 })
+  add(trunk, mergeGeometries([blade(0, 0), blade(180, -0.05), ...(cargo ? [] : [blade(HATCH, -0.05), blade(HATCH, 0)])]), white) // white toward the hatch, solar cells on the other face
+  add(trunk, mergeGeometries([blade(0, -0.05), blade(180, 0), ...(cargo ? [] : [blade(HATCH + 180, -0.05), blade(HATCH + 180, 0)])]), cells)
+  body.add(trunk)
+
+  const small = [-1, 1].map((k) => { const c = chute(3, 15); c.rotation.z = k * 0.13; return c })
+  const main = [45, 135, 225, 315].map((a) => { const c = chute(9.5, 34); c.rotation.set(Math.sin(a * deg) * 0.29, 0, -Math.cos(a * deg) * 0.29); return c })
+  const lines = new THREE.Group()
+  lines.position.set(0, SEAM - 0.4, 0)
+  lines.add(...small, ...main)
+  body.add(lines)
+  for (const c of [...small, ...main]) c.visible = false
+
+  let gone = 0 // seconds since the trunk left
+  let floating = 0 // seconds in the water
+  let burnt = 0
+  return (s, dt) => {
+    const open = s ? smooth(s.door, 0, 1) : 0
+    cap.rotation.x = -open * 1.95
+    gone = !s || s.trunk ? 0 : gone + dt
+    trunk.visible = gone < 8 && !(s && (s.phase === 'reentry' || s.phase === 'splashdown') && !s.escaped)
+    trunk.position.y = -(1.2 * gone + 0.4 * gone ** 2)
+    trunk.rotation.x = 0.04 * gone ** 2
+    if (!s) return
+    burnt = s.phase === 'splashdown' && !s.escaped ? 1 : s.phase === 'reentry' && !s.escaped ? Math.max(burnt, clamp((60_000 - s.y) / 30_000, 0, 1)) : 0
+    const sooty = 1 - 0.3 * burnt
+    paint.color.setRGB(sooty, sooty * (1 - 0.05 * burnt), sooty * (1 - 0.12 * burnt))
+    capPaint.color.setRGB(0.81 * sooty, 0.83 * sooty * (1 - 0.05 * burnt), 0.84 * sooty * (1 - 0.12 * burnt))
+    floating = s.result?.ok && s.phase === 'splashdown' ? floating + dt : 0
+    body.position.y = y - 0.75 * smooth(floating, 0, 1.2) + (floating > 1 ? 0.12 * Math.sin(floating * 1.6) : 0)
+    body.rotation.z = floating ? 0.06 * Math.sin(floating * 1.1) : 0
+    const falling = smooth(floating, 0.2, 7) // let go, and sink to one side
+    const show = (list: THREE.Group[], on: boolean, share: number) => {
+      for (const c of list) {
+        c.visible = on && falling < 1
+        const wide = Math.max(0.08, share) * (1 - 0.5 * falling)
+        c.scale.set(wide, (1.12 - 0.12 * share) * (1 - 0.75 * falling), wide)
+      }
+    }
+    show(small, s.chutes === 1, clamp(s.chuteAge / 1.5, 0, 1))
+    show(main, s.chutes === 2, clamp(s.chuteAge / 7, 0, 1) ** 1.5)
+    lines.rotation.z = -falling * 1.1
+  }
+}
+
+/** Dragon alone, or on Falcon's upper stage after the booster has left. */
+export function buildDragonRocket(id: 'upper' | 'dragon', cargo: boolean): Rocket {
+  const booster = new THREE.Group(), upper = new THREE.Group()
+  const v = VEHICLES[id]
+  const moving = buildDragon(booster, id === 'upper' ? ON_TOP : 0, cargo)
+  const glow = new THREE.MeshBasicMaterial({ color: 0x000000 })
+  if (id === 'upper') {
+    buildStage(booster, 0, !cargo)
+    add(booster, new THREE.CircleGeometry(0.5, 20).rotateX(Math.PI / 2), glow, 0, 0.8).castShadow = false
+  }
+  let burn = 0
+  return {
+    id, booster, upper, stackLength: v.length, upperNozzle: { y: 0, r: 1.3 }, finTips: [],
+    pose(s, dt) {
+      booster.position.set(s.x - Math.sin(s.tilt) * v.ref, s.y - Math.cos(s.tilt) * v.ref, 0)
+      booster.rotation.z = -s.tilt
+      burn = s.result ? burn * Math.exp(-dt * WIND_DOWN) : s.power
+      glow.color.setRGB(burn * 4, burn * 2.6, burn * 1.6)
+      moving(id === 'dragon' ? s : null, dt)
+    },
+  }
+}
+
+/** The upper stage with the end of its engine at height `y`. */
+export function buildStage(group: THREE.Object3D, y: number, crew: boolean) {
+  const { white } = (shared ??= makeParts())
+  const tank = ON_TOP - TRUNK - 3
+  add(group, lathe([[1.75, 3.3], [1.83, 3]]), dark, 0, y)
+  add(group, tube(1.83, tank), white, 0, y + 3 + tank / 2)
+  if (crew) { // NASA's marks, on a clear sheet around the tank
+    const marks = picture(512, 2048, (c) => {
+      c.translate(256, 0)
+      c.save(); c.translate(0, 800); c.rotate(-Math.PI / 2); c.scale(10.5, 10.5); worm(c); c.restore()
+      c.translate(0, 1690); c.rotate(-Math.PI / 2); c.scale(3.9, 3.9); badge(c)
+    })
+    const wide = (2 * tank / 8) / 1.83
+    add(group, new THREE.CylinderGeometry(1.838, 1.838, tank, 24, 1, true, (90 - HATCH - 30) * deg - wide / 2, wide), new THREE.MeshStandardMaterial({ map: marks, transparent: true, roughness: 0.42 }), 0, y + 3 + tank / 2).castShadow = false
+  }
+  add(group, new THREE.CircleGeometry(1.8, 48).rotateX(Math.PI / 2), dark, 0, y + 3.05)
+  add(group, mergeGeometries([4.2, 8.4, 11.9].map((h) => new THREE.TorusGeometry(1.835, 0.014, 6, 64).rotateX(Math.PI / 2).translate(0, h, 0))), metal, 0, y)
+  addEngines(group as THREE.Group, 'merlinVacuum', engineLayout('upper'), y)
+}
+
+/** The space station. Its origin is the port Dragon flies to, on the west end; the modules run east.
+ * The truss stands upright here, so its wings do not hide the docking from the side. */
+export function buildStation() {
+  const { white } = (shared ??= makeParts())
+  const group = new THREE.Group()
+  const skin = new THREE.MeshStandardMaterial({
+    roughness: 0.5, metalness: 0.45, map: picture(1024, 512, (c) => { // rows of shield plates
+      c.fillStyle = '#c3c6c8'
+      c.fillRect(0, 0, 1024, 512)
+      for (let i = 0; i < 16; i++) for (let k = 0; k < 4; k++) {
+        const v = 176 + Math.random() * 44
+        c.fillStyle = `rgb(${v},${v},${v - 3})`
+        c.fillRect(i * 64 + 2, k * 128 + 2, 60, 124)
+      }
+      c.fillStyle = '#b08a3c'
+      for (let i = 0; i < 16; i += 4) for (let k = 0; k < 4; k++) c.fillRect(i * 64 + 26, k * 128 + 40, 12, 40) // handrails
+    }),
+  })
+  const gold = new THREE.MeshStandardMaterial({ color: 0xa8772f, roughness: 0.55, metalness: 0.35 })
+  const module = (length: number, r = 2.15, ends = 0.55) => lathe([[0.001, 0], [r * 0.62, 0], [r, ends], [r, length - ends], [r * 0.62, length], [0.001, length]]).rotateZ(-Math.PI / 2) // from x = 0 to x = length
+  const across = (g: THREE.BufferGeometry, side: number) => g.rotateY(-side * Math.PI / 2)
+
+  // The port: a ring with its three petals on a dark, slanted cone
+  add(group, lathe([[0.5, 0.05], [0.72, 0], [0.82, 0.05], [0.82, 0.6], [0.7, 0.62]]).rotateZ(-Math.PI / 2), white)
+  add(group, new THREE.CircleGeometry(0.6, 40).rotateY(-Math.PI / 2), dark, 0.2)
+  add(group, mergeGeometries([90, 210, 330].map((a) => box(0.34, 0.06, 0.4).translate(-0.12, 0.56, 0).rotateX(a * deg))), metal)
+  add(group, lathe([[0.82, 0.6], [0.95, 0.7], [0.95, 1.2], [1.35, 2.7], [1.35, 3]]).rotateZ(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.75 }))
+  add(group, mergeGeometries([0.7, 1.2, 2.7].map((x) => new THREE.TorusGeometry(x < 2 ? 0.97 : 1.36, 0.05, 8, 48).rotateY(Math.PI / 2).translate(x, 0, 0))), metal)
+
+  // Forward node with a laboratory on each side, then the main line of modules
+  add(group, mergeGeometries([module(6.7).translate(3, 0, 0), module(8.5).translate(10, 0, 0), module(5.5).translate(18.8, 0, 0), module(2.3, 1).translate(24.4, 0, 0), module(12.5, 2).translate(26.8, 0, 0), module(13, 2, 1.6).translate(39.4, 0, 0)]), skin)
+  add(group, mergeGeometries([across(module(6.8), 1).translate(6.4, 0, 2.2), across(module(11), -1).translate(6.4, 0, -2.2), module(4.2, 1.4).rotateZ(-Math.PI / 2).translate(21.5, -2.2, 0)]), skin)
+  add(group, mergeGeometries([9.85, 18.65, 24.35].map((x) => tube(1.35, 0.5).rotateZ(Math.PI / 2).translate(x, 0, 0))), metal)
+
+  // Truss with its radiators and four pairs of solar wings
+  const TALL = 46, beamX = 14.2, beamZ = -4
+  const bars: THREE.BufferGeometry[] = []
+  for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) bars.push(box(0.22, TALL * 2, 0.22).translate(x, 0, z))
+  for (let k = -TALL; k < TALL; k += 2.3) {
+    const lean = Math.floor(k / 2.3) % 2 ? 1 : -1
+    for (const z of [-1.1, 1.1]) bars.push(box(0.12, 3.15, 0.12).rotateZ(lean * 0.76).translate(0, k + 1.15, z), box(2.2, 0.14, 0.14).translate(0, k, z))
+    bars.push(box(0.14, 0.14, 2.2).translate(1.1, k, 0), box(0.14, 0.14, 2.2).translate(-1.1, k, 0))
+  }
+  add(group, mergeGeometries(bars), metal, beamX, 0, beamZ)
+  add(group, mergeGeometries([-16, -8, 6, 14].map((k) => box(2.4, 3.2, 1.7).translate(0, k, 0))), white, beamX, 0, beamZ)
+  add(group, box(1.6, 1.6, 2.6), metal, beamX, 0, -2.4) // the strut to the laboratory
+  add(group, mergeGeometries([-10.5, 10.5].flatMap((k) => [-3.5, 0, 3.5].map((off) => box(0.1, 3.1, 13).translate(0, k + off, -8)))), white, beamX, 0, beamZ)
+  const wing = picture(1024, 256, (c) => {
+    c.fillStyle = '#6b4a1f'
+    c.fillRect(0, 0, 1024, 256)
+    for (let i = 0; i < 64; i++) for (let k = 0; k < 8; k++) {
+      c.fillStyle = `hsl(${222 + Math.random() * 10}, 38%, ${13 + Math.random() * 5}%)`
+      c.fillRect(i * 16 + 1, k * 32 + 1.5, 14, 29)
+    }
+  })
+  const cells = new THREE.MeshStandardMaterial({ map: wing, roughness: 0.35, metalness: 0.35, side: THREE.DoubleSide })
+  const masts: THREE.BufferGeometry[] = [], blankets: THREE.BufferGeometry[] = []
+  for (const k of [-43, -29, 29, 43]) for (const side of [-1, 1]) {
+    masts.push(box(34, 0.4, 0.4).translate(side * 18.4, k, 0), box(0.4, 10.4, 0.3).translate(side * 35.4, k, 0), box(0.5, 10.4, 0.5).translate(side * 2, k, 0))
+    for (const off of [-2.9, 2.9]) blankets.push(new THREE.PlaneGeometry(33, 4.5).translate(side * 18.7, k + off, 0))
+  }
+  add(group, mergeGeometries(masts), gold, beamX, 0, beamZ)
+  add(group, mergeGeometries(blankets), cells, beamX, 0, beamZ)
+  const old = [-1, 1].map((side) => new THREE.PlaneGeometry(3.4, 11).translate(0, side * 7.8, 0)) // the wings of the service module
+  add(group, mergeGeometries(old), cells, 45, 0, 0)
+  return group
+}

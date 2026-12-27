@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Booster Home: a rocket landing game</title>
-  <meta name="description" content="Fly Falcon 9 or Super Heavy from liftoff to a pad landing or a tower catch, or bring Starship back from space.">
+  <meta name="description" content="Fly Falcon 9 or Super Heavy from liftoff to a pad landing or a tower catch, bring Starship back from space, or take Crew Dragon to the space station and home.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1016'/%3E%3Cpath d='M16 4c3 3 4 7 4 11v6h-8v-6c0-4 1-8 4-11z' fill='%23f2f4f5'/%3E%3Cpath d='M13 22h6l-3 7z' fill='%23ff8a2b'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/src/style.css">
 </head>
@@ -24,6 +24,7 @@
         <button type="button" tabindex="-1" id="tap-camera"><kbd>C</kbd> <span id="camera"></span></button>
         <button type="button" tabindex="-1" id="tap-pause"><kbd>P</kbd> Pause</button>
         <span class="key"><kbd>R</kbd> Retry</span>
+        <span class="key" id="escape-hint" hidden><kbd>E</kbd> Escape</span>
       </div>
     </div>
     <div id="cue" role="status"></div>
@@ -39,6 +40,7 @@
             <button type="button" tabindex="-1" data-key="KeyS" aria-label="Throttle down">↓</button>
           </div>
           <button type="button" tabindex="-1" data-key="Space" class="go" id="main-key">Engine</button>
+          <button type="button" tabindex="-1" data-key="KeyE" id="escape-key" hidden>Escape</button>
         </div>
       </div>
       <section class="dials">
@@ -85,6 +87,13 @@
           <legend>Rocket</legend>
           <label><input type="radio" name="id" value="falcon" checked><span><b>Falcon 9</b><small>Lands on its legs</small></span></label>
           <label><input type="radio" name="id" value="starship"><span><b>Starship</b><small>Caught by the tower</small></span></label>
+        </fieldset>
+        <fieldset class="flights" id="flights">
+          <legend>Mission</legend>
+          <label><input type="radio" name="flight" value="full" checked><span>Booster landing</span></label>
+          <label><input type="radio" name="flight" value="crew"><span>Crew Dragon</span></label>
+          <label><input type="radio" name="flight" value="cargo"><span>Cargo Dragon</span></label>
+          <label><input type="radio" name="flight" value="escape"><span>Escape practice</span></label>
         </fieldset>
         <fieldset class="three four" id="parts" hidden>
           <legend>Mission</legend>
@@ -137,6 +146,9 @@
         <legend>Model</legend>
         <label><input type="radio" name="model" value="falcon" checked><span>Falcon 9, ready for launch</span></label>
         <label><input type="radio" name="model" value="falcon-booster"><span>Falcon 9 booster, landing</span></label>
+        <label><input type="radio" name="model" value="falcon-dragon"><span>Falcon 9 with Crew Dragon</span></label>
+        <label><input type="radio" name="model" value="crew-dragon"><span>Crew Dragon</span></label>
+        <label><input type="radio" name="model" value="cargo-dragon"><span>Cargo Dragon</span></label>
         <label><input type="radio" name="model" value="starship"><span>Super Heavy + Starship</span></label>
         <label><input type="radio" name="model" value="super-heavy"><span>Super Heavy</span></label>
         <label><input type="radio" name="model" value="ship"><span>Starship</span></label>

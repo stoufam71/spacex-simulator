@@ -40,11 +40,11 @@ fieldset input:checked + span { border-color: var(--hot); background: rgba(255, 
 fieldset input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 .what, .how { display: grid; gap: inherit; min-width: 0; align-content: start; }
 .rockets b { display: block; font-size: 19px; }
-.rockets, .pair, .pair fieldset { grid-template-columns: 1fr 1fr; }
+.rockets, .flights, .pair, .pair fieldset { grid-template-columns: 1fr 1fr; }
 .pair { display: grid; gap: 16px; }
 .three { grid-template-columns: repeat(3, 1fr); }
 .four { grid-template-columns: 1fr 1.3fr 1.2fr 0.8fr; }
-.three span, .pair span { padding-inline: 4px !important; text-align: center; white-space: nowrap; }
+.three span, .flights span, .pair span { padding-inline: 4px !important; text-align: center; white-space: nowrap; }
 #legs { display: flex; flex-wrap: wrap; }
 #legs label { flex: auto; text-align: center; }
 #legs-note { grid-column: 1 / -1; color: var(--dim); font-size: 14px; }
@@ -195,6 +195,7 @@ h2 { font-size: 28px; line-height: 1.15; }
 #pads button { width: 96px; height: 96px; padding: 0; border-radius: 18px; background: var(--glass); font-size: 36px; line-height: 1; pointer-events: auto; touch-action: none; }
 #pads .throttle button { width: 80px; height: 64px; font-size: 28px; }
 #pads button.go { width: 116px; height: 140px; background: rgba(255, 154, 60, .85); font-size: 21px; text-shadow: none; }
+#pads #escape-key { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: calc(100% + 8px); width: 116px; height: 56px; background: rgba(200, 50, 40, .9); font-size: 19px; }
 #pads button.down { background: rgba(255, 255, 255, .4); }
 #pads button.go.down { background: #ffd0a0; }
 
@@ -229,6 +230,7 @@ h2 { font-size: 28px; line-height: 1.15; }
   #pads .throttle { flex-direction: row; }
   #pads .throttle button { width: min(48px, 13vw); height: 76px; font-size: 22px; }
   #pads button.go { width: min(82px, 22vw); height: 76px; font-size: 17px; }
+  #pads #escape-key { right: 12px; bottom: calc(100% + 92px); width: 80px; font-size: 17px; }
   #menu { max-height: 50%; }
   #setup h1 { font-size: 24px; }
   .lead, .rockets small { display: none; }
@@ -282,6 +284,7 @@ h2 { font-size: 28px; line-height: 1.15; }
   #pads button { width: 68px; height: 84px; border-radius: 14px; font-size: 28px; }
   #pads .throttle button { width: 64px; height: 50px; font-size: 22px; }
   #pads button.go { width: 84px; height: 108px; font-size: 17px; }
+  #pads #escape-key { right: max(10px, env(safe-area-inset-right)); width: 84px; height: 48px; font-size: 17px; }
   .touch #auto { top: 48px; left: max(20px, env(safe-area-inset-left)); }
   .touch #jump { top: 98px; left: max(20px, env(safe-area-inset-left)); grid-template-columns: repeat(4, auto); }
   .touch #jump button { padding: 0 8px; font-size: 13px; }

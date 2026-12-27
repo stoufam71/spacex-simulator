@@ -43,6 +43,7 @@ Every push to `main` runs the tests and publishes the game to GitHub Pages (`.gi
 |---|---|
 | `W` / `S` or `↑` / `↓` | Throttle up / down |
 | `A` / `D` or `←` / `→` | Tilt left / right |
+| `E` | Crew Dragon: escape from the rocket, until the stages separate |
 | `Space` | Engines on / off at any time, as often as you like. Near the end of the climb it separates the stages |
 | `F` | Game speed: 1x, 2x, 4x, 8x |
 | `C` | Camera: Chase, Steady chase, Ground, Steady ground, Onboard. The steady ones never shake. Onboard looks up at the upper stage while the stages part. Also works after the flight ends |
@@ -59,13 +60,20 @@ Flight buttons appear on touch screens: tilt under the left thumb, throttle and 
 
 ## Rocket viewer
 
-**View rockets** in the menu shows each model up close: Falcon 9, its booster with the legs out, the full Starship stack, Super Heavy, Starship and the Moon lander. Drag to rotate, right-drag or use two fingers to move, scroll or pinch to zoom.
+**View rockets** in the menu shows each model up close: Falcon 9, its booster with the legs out, Falcon 9 with Crew Dragon, Crew and Cargo Dragon, the full Starship stack, Super Heavy, Starship and the Moon lander. Drag to rotate, right-drag or use two fingers to move, scroll or pinch to zoom.
 
 ## Missions
 
-Pick a rocket, then a mission. Falcon 9 has one mission. Starship has four:
+Pick a rocket, then a mission. Falcon 9 has four:
 
-- **Booster:** ascent, boostback, descent and landing. Falcon 9 flies this one too.
+- **Booster landing:** ascent, boostback, descent and landing.
+- **Crew Dragon:** launch, climb to orbit, docking with the space station, deorbit burn, re-entry and splashdown. Dock at 0.4 m/s or less. On the way home, drop the trunk before you brake, keep the heat shield forward, and open the small parachutes at about 5.5 km and the main ones at about 1.8 km.
+- **Cargo Dragon:** the same trip without a crew, and without escape engines.
+- **Escape practice:** a Crew Dragon launch where the rocket fails at a random moment. Fire the capsule away within 4 seconds and bring it down at sea. Other launches never fail by chance.
+
+Starship has four:
+
+- **Booster:** ascent, boostback, descent and landing.
 - **Ship return:** re-entry, belly flop, then flip and catch.
 - **Satellites:** launch, then stay with Starship after stage separation and follow the tilt marker up to orbit at 275 km. Turn the ship upright with its engines toward the Earth, open the door and release 24 Starlinks in pairs with `Space`. Each pair turns the ship a little, and a pair released while it turns too fast hits the door and is lost. Then turn the engines forward, brake until the landing point reaches the tower, and fly the return. Based on Starship Flight 16 (December 2026). The orbit is simplified, the long coast is skipped, and the satellite and door sizes are estimates.
 - **Moon:** launch the Moon lander, climb to orbit, dock with a fuel depot, burn for the Moon, brake into lunar orbit, brake again on the way down, and land on its legs near the south pole. The days in between are skipped.
@@ -123,6 +131,8 @@ Built with TypeScript, [Three.js](https://threejs.org) and Vite. The rockets, la
 | `sites.ts`, `falconPad.ts`, `starshipPad.ts`, `padParts.ts` | Launch and landing sites |
 | `moon.ts` | The Moon mission from the fuel depot on: flight, hints and scoring |
 | `lander.ts`, `moonScene.ts` | Moon lander and fuel depot models, the Moon's ground and sky |
+| `dragon.ts` | Dragon from docking to splashdown, and the escape: flight, hints and scoring |
+| `capsule.ts` | Dragon, parachutes, upper stage and space station models |
 | `sky.ts`, `effects.ts`, `audio.ts` | Sky and Earth, flames and smoke, sound |
 
 `sim.ts` and `guidance.ts` do not depend on the graphics, so the tests in `test/` fly whole missions without a browser. To change how a rocket flies, edit `vehicles.ts` and run `npm test`.

@@ -1,8 +1,8 @@
 import { guide } from './guidance.ts'
 import { engineLayout } from './rockets.ts'
-import { DOCK_SPEED, fromDepot, inLowOrbit, LOW, MOON_TOLERANCE, orbitOf, PORT } from './moon.ts'
+import { fromDepot, inLowOrbit, LOW, MOON_TOLERANCE, orbitOf, portOf } from './moon.ts'
 import { baseY, CLIMB_PROP, legOf, LEGS, missLimit, ORBIT_SPEED, PAIRS, returning, speed, type Leg, type State } from './sim.ts'
-import { VEHICLES } from './vehicles.ts'
+import { COAST_X, VEHICLES } from './vehicles.ts'
 
 export const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T
 
@@ -10,16 +10,17 @@ export const LEG_NAMES: Record<Leg, string> = {
   ascent: 'Ascent', boostback: 'Boostback', descent: 'Descent', landing: 'Landing', climb: 'Climb to orbit',
   satellites: 'Satellite release', deorbit: 'Deorbit burn', entry: 'Re-entry', flop: 'Belly flop',
   refuel: 'Refuelling', tli: 'Moon burn', capture: 'Lunar orbit burn', braking: 'Braking burn', touchdown: 'Moon landing',
+  docking: 'Docking', retro: 'Deorbit burn', reentry: 'Re-entry', splashdown: 'Splashdown',
 }
-const PAD = 'On the pad', STAGING = 'Stage separation', ORBIT = 'In orbit'
+const PAD = 'On the pad', STAGING = 'Stage separation', ORBIT = 'In orbit', ESCAPE = 'Escape'
 
 export const phaseName = (s: State) =>
-  s.phase === 'pad' ? PAD : s.phase === 'staging' ? STAGING : s.phase === 'orbit' ? ORBIT : LEG_NAMES[legOf(s)]
+  s.phase === 'pad' ? PAD : s.phase === 'staging' ? STAGING : s.phase === 'orbit' ? ORBIT : s.phase === 'escape' ? ESCAPE : LEG_NAMES[legOf(s)]
 
 /** The names of the phases a flight goes through, in order. */
 export function phasesOf({ part, from, only }: State) {
   const legs = only ? [from] : LEGS[part].slice(LEGS[part].indexOf(from))
-  return legs.flatMap((leg) => leg === 'ascent' ? [PAD, LEG_NAMES.ascent, STAGING] : leg === 'satellites' ? [ORBIT, LEG_NAMES.satellites] : LEG_NAMES[leg])
+  return legs.flatMap((leg) => leg === 'ascent' ? [PAD, LEG_NAMES.ascent, part === 'escape' ? ESCAPE : STAGING] : leg === 'satellites' ? [ORBIT, LEG_NAMES.satellites] : LEG_NAMES[leg])
 }
 const SVG = 'http://www.w3.org/2000/svg'
 const degrees = 180 / Math.PI
@@ -33,7 +34,7 @@ function text(id: string, value: string) {
 }
 /** Names the on-screen buttons instead of the keys on a touch screen. */
 export const forTouch = (hint: string) => !document.body.classList.contains('touch') ? hint : hint
-  .replace('Press Space', `Tap ${$('main-key').textContent}`).replace('A and D', '← and →').replace(/\b(Hold|hold) S\b/, '$1 ↓').replace(/\b(Hold|hold) W\b/, '$1 ↑').replace('Hold A', 'Hold ←').replace('Hold D', 'Hold →')
+  .replace('Press Space', `Tap ${$('main-key').textContent}`).replace('Press E ', 'Tap Escape ').replace('A and D', '← and →').replace(/\b(Hold|hold) S\b/, '$1 ↓').replace(/\b(Hold|hold) W\b/, '$1 ↑').replace('Hold A', 'Hold ←').replace('Hold D', 'Hold →')
 const turn = (id: string, radians: number) => $(id).setAttribute('transform', `rotate(${(radians * degrees).toFixed(1)})`)
 
 for (let a = 0; a < 360; a += 30) {
@@ -46,14 +47,14 @@ for (let a = 0; a < 360; a += 30) {
 
 export function resetHud(s: State) {
   const layout = engineLayout(s.id)
-  const size = s.id === 'falcon' ? 1.9 : 4.7
+  const slim = VEHICLES[s.id].radius < 3, size = slim ? 1.9 : 4.7
   const svg = $('engines')
   svg.setAttribute('viewBox', `${-size} ${-size} ${size * 2} ${size * 2}`)
   svg.replaceChildren(...layout.map(([x, y]) => {
     const c = document.createElementNS(SVG, 'circle')
     c.setAttribute('cx', String(x))
     c.setAttribute('cy', String(y))
-    c.setAttribute('r', s.id === 'falcon' ? '.42' : '.5')
+    c.setAttribute('r', slim ? '.42' : '.5')
     c.setAttribute('stroke-width', String(size / 60))
     return c
   }))
@@ -69,26 +70,26 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
 
   text('phase', phaseName(s))
   const days = Math.floor(s.t / 86_400), hours = Math.floor(s.t / 3600) % 24
-  text('clock', days ? `T+${days} d ${hours} h ${Math.floor(s.t / 60) % 60} min` : `T+${Math.floor(s.t / 60)}:${String(Math.floor(s.t % 60)).padStart(2, '0')}`)
+  text('clock', days || hours > 9 ? `T+${days ? `${days} d ` : ''}${hours} h ${Math.floor(s.t / 60) % 60} min` : `T+${Math.floor(s.t / 60)}:${String(Math.floor(s.t % 60)).padStart(2, '0')}`)
   text('warp', warp * speedUp > 1 ? `${warp * speedUp}x speed` : '')
   text('camera', camera)
   text('speed-up', `${speedUp}x`)
-  text('main-key', s.phase === 'orbit' ? 'Door' : s.phase === 'deploy' ? 'Release' : 'Engine')
+  text('main-key', s.phase === 'orbit' ? 'Door' : s.phase === 'deploy' ? 'Release' : s.phase === 'retro' && s.trunk ? 'Trunk' : s.phase === 'splashdown' ? 'Chutes' : 'Engine')
   text('cue', s.result ? '' : forTouch(g.cue))
   $('cue').classList.toggle('urgent', g.urgent)
 
   text('speed', Math.round(speed(s) * 3.6).toLocaleString('en'))
   const km = Math.abs(height) >= 10_000
   text('altitude', km ? (height / 1000).toFixed(1) : Math.max(0, Math.round(height)).toLocaleString('en'))
-  text('altitude-unit', km ? 'km' : home ? (s.id === 'falcon' ? 'm to pad' : s.id === 'hls' ? 'm' : 'm to arms') : 'm')
-  const nearing = s.phase === 'refuel' ? s.vx - ORBIT_SPEED : null // m/s toward the depot
+  text('altitude-unit', km ? 'km' : home ? (s.id === 'falcon' ? 'm to pad' : s.id === 'ship' || s.id === 'starship' ? 'm to arms' : 'm') : 'm')
+  const nearing = s.phase === 'refuel' || s.phase === 'docking' ? s.vx - ORBIT_SPEED : null // m/s toward the depot or the station
   text('sink-label', nearing !== null ? (nearing < -0.05 ? 'Backing off' : 'Closing in') : s.vy < 0 ? 'Falling' : 'Climbing')
   const rate = Math.abs(nearing ?? s.vy)
   text('sink', rate.toFixed(rate < 20 ? 1 : 0))
-  const close = (s.phase === 'landing' || s.phase === 'touchdown') && height < 150
+  const close = (s.phase === 'landing' || s.phase === 'touchdown' || s.phase === 'splashdown') && height < 150
   const docking = nearing !== null && s.docked === 0 && fromDepot(s).gap < 40
-  $('sink-box').classList.toggle('good', close ? -s.vy <= v.limits.sink : docking && nearing <= DOCK_SPEED)
-  $('sink-box').classList.toggle('bad', close ? -s.vy > v.limits.sink + height * 0.4 : docking && nearing > DOCK_SPEED + fromDepot(s).gap * 0.1)
+  $('sink-box').classList.toggle('good', close ? -s.vy <= v.limits.sink : docking && nearing <= portOf(s).speed)
+  $('sink-box').classList.toggle('bad', close ? -s.vy > v.limits.sink + height * 0.4 : docking && nearing > portOf(s).speed + fromDepot(s).gap * 0.1)
 
   turn('needle', s.tilt)
   turn('want', g.tilt)
@@ -101,10 +102,10 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   $('target-box').style.visibility = home ? 'visible' : 'hidden'
   const climb = s.phase === 'climb'
   const burn = s.phase === 'tli' || s.phase === 'capture'
-  $('target-box').classList.toggle('count', loaded || climb || nearing !== null)
-  text('target-label', loaded ? 'Satellites' : climb ? 'Orbital speed' : nearing !== null ? 'Fuel depot' : s.phase === 'tli' ? 'Path at the Moon' : burn ? 'Lunar orbit' : 'Landing point')
+  $('target-box').classList.toggle('count', loaded || climb || nearing !== null || s.escaped)
+  text('target-label', loaded ? 'Satellites' : climb ? 'Orbital speed' : nearing !== null ? (s.id === 'dragon' ? 'Space station' : 'Fuel depot') : s.phase === 'tli' ? 'Path at the Moon' : burn ? 'Lunar orbit' : 'Landing point')
   text('west', burn ? 'Too slow' : 'West')
-  text('goal-name', s.phase === 'tli' ? 'Moon' : burn ? 'Orbit' : s.id === 'falcon' ? 'Pad' : s.id === 'hls' ? 'Site' : 'Tower arms')
+  text('goal-name', s.phase === 'tli' ? 'Moon' : burn ? 'Orbit' : s.id === 'falcon' ? 'Pad' : s.id === 'hls' ? 'Site' : s.id === 'dragon' ? 'Target' : 'Tower arms')
   text('east', burn ? 'Too fast' : 'East')
   if (climb) {
     text('miss', `${Math.floor((100 * s.vx) / ORBIT_SPEED)}% reached`)
@@ -114,7 +115,7 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
     $('miss').classList.toggle('good', s.pairs < PAIRS && !s.lost)
   } else if (nearing !== null) {
     const { gap, off } = fromDepot(s)
-    const level = Math.abs(off) <= PORT
+    const level = Math.abs(off) <= portOf(s).wide
     text('miss', s.docked > 0 ? 'Docked' : `${Math.max(0, gap).toFixed(gap < 10 ? 1 : 0)} m away, ${level ? 'level' : `${Math.abs(off).toFixed(0)} m too ${off < 0 ? 'low' : 'high'}`}`)
     $('miss').classList.toggle('good', s.docked > 0 || level)
   } else if (burn) {
@@ -126,6 +127,10 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
       : high === Infinity ? 'Flying past the Moon' : low > LOW ? `Low point ${(low / 1000).toFixed(0)} km` : low > 0 ? `Low point only ${(low / 1000).toFixed(1)} km` : 'Path hits the Moon')
     $('miss').classList.toggle('good', on)
     $('impact').style.left = `${50 + 50 * Math.sign(off) * Math.min(1, (far / 4e7) ** 0.3)}%`
+  } else if (s.escaped) {
+    const sea = s.impact > COAST_X
+    text('miss', sea ? 'At sea' : 'On land')
+    $('miss').classList.toggle('good', sea)
   } else if (home) {
     const miss = s.impact - v.target.x
     const far = Math.abs(miss)
@@ -141,7 +146,7 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   text('throttle', s.on ? `${Math.round(s.throttle * 100)}%` : 'Off')
   $('throttle-bar').style.transform = `scaleX(${s.result ? 0 : s.power})`
   text('fuel', `${(s.prop / 1000).toFixed(s.prop < 100_000 ? 1 : 0)} t`)
-  $('fuel-bar').style.transform = `scaleX(${Math.min(1, s.prop / (climb ? CLIMB_PROP : v.prop))})`
+  $('fuel-bar').style.transform = `scaleX(${Math.min(1, s.prop / (climb && s.id !== 'upper' ? CLIMB_PROP : v.prop))})`
   $('reserve').style.visibility = home ? 'hidden' : 'visible'
   $('stress-bar').style.transform = `scaleX(${Math.min(1, s.stress)})`
   $('stress-bar').parentElement!.classList.toggle('high', s.stress > 0.7)

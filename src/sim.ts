@@ -1,23 +1,28 @@
 // Flight model. Everything happens in one vertical plane: x is downrange (east), y is up.
 // (x, y) is the booster's centre of mass; tilt 0 is upright, positive leans east.
+import { approach, canEscape, escape, stepDragon } from './dragon.ts'
 import { meet, stepMoon } from './moon.ts'
 import { COAST_X, deg, TOWER_HALF, TOWER_X, VEHICLES, type Vehicle, type VehicleId } from './vehicles.ts'
 
-export type Part = 'full' | 'return' | 'launch' | 'moon'
-export type Leg = 'ascent' | 'boostback' | 'descent' | 'landing' | 'climb' | 'satellites' | 'deorbit' | 'entry' | 'flop' | 'refuel' | 'tli' | 'capture' | 'braking' | 'touchdown'
+export type Part = 'full' | 'return' | 'launch' | 'moon' | 'crew' | 'cargo' | 'escape'
+export type Leg = 'ascent' | 'boostback' | 'descent' | 'landing' | 'climb' | 'satellites' | 'deorbit' | 'entry' | 'flop' | 'refuel' | 'tli' | 'capture' | 'braking' | 'touchdown' | 'docking' | 'retro' | 'reentry' | 'splashdown'
 /** What each mission is made of, in order. A flight can start at any leg, and can be that leg only. */
 export const LEGS: Record<Part, Leg[]> = {
   full: ['ascent', 'boostback', 'descent', 'landing'],
   return: ['entry', 'flop', 'landing'],
   launch: ['ascent', 'climb', 'satellites', 'deorbit', 'entry', 'flop', 'landing'],
   moon: ['ascent', 'climb', 'refuel', 'tli', 'capture', 'braking', 'touchdown'],
+  crew: ['ascent', 'climb', 'docking', 'retro', 'reentry', 'splashdown'],
+  cargo: ['ascent', 'climb', 'docking', 'retro', 'reentry', 'splashdown'],
+  escape: ['ascent', 'splashdown'], // the rocket fails on the way up
 }
-export type Phase = 'pad' | 'ascent' | 'staging' | 'boostback' | 'descent' | 'landing' | 'orbit' | 'deploy' | 'deorbit' | 'climb' | 'refuel' | 'tli' | 'capture' | 'braking' | 'touchdown'
+export type Phase = 'pad' | 'ascent' | 'staging' | 'boostback' | 'descent' | 'landing' | 'orbit' | 'deploy' | 'deorbit' | 'climb' | 'refuel' | 'tli' | 'capture' | 'braking' | 'touchdown' | 'docking' | 'retro' | 'reentry' | 'splashdown' | 'escape'
 
 export interface Input {
   steer: number // -1 tilts west, 1 tilts east
   throttle: number // -1 down, 1 up
   engine: boolean // true on the step where Space was pressed
+  escape?: boolean // true on the step where E was pressed
 }
 
 export interface ScoreLine {
@@ -64,19 +69,28 @@ export interface State {
   impactAge: number
   pathError: number // summed ascent tilt error, rad·s
   stress: number // 0..1, breaks at 1
-  door: number // satellite door, 0 closed, 1 open
+  door: number // satellite door, or Dragon's nose cap: 0 closed, 1 open
   pairs: number // satellite pairs still aboard
   lost: number // pairs that hit the door
   sinceRelease: number // seconds
   burnMiss: number // metres the deorbit burn aimed beside the tower
   orbitError: number // metres the climb ended above or below the planned orbit
-  depot: { x: number; y: number } | null // the fuel depot, while the ship is near it
+  depot: { x: number; y: number } | null // the fuel depot or the space station's port, while close to it
   docked: number // seconds since docking, 0 before
   dockSpeed: number
   pushX: number // thrusters moving the ship to the depot, m/s²
   pushY: number
   moonMiss: number // metres the Moon burn aimed too high or low
   lowPoint: number // height of the low point of the lunar orbit
+  trunk: boolean // Dragon still has its trunk
+  chutes: 0 | 1 | 2 // Dragon's parachutes: none, the two small ones, the four main ones
+  chuteAge: number // seconds since the last ones opened
+  drogueAt: number // heights the small and the main ones opened at
+  mainsAt: number
+  failAt: number // seconds after liftoff the rocket fails in the escape test
+  broken: number // seconds since it failed
+  escaped: boolean // the capsule fired itself off the rocket
+  reaction: number // seconds it took after the failure
   result: Result | null
 }
 
@@ -97,6 +111,7 @@ const DEORBIT = 100 // m/s to brake for a landing at the tower
 export const DEORBIT_REACH = 4_000 // metres the landing point moves for each m/s
 export const DEORBIT_TOLERANCE = 15_000
 export const PAIRS = 12
+const BREAKUP = 4 // seconds a failed rocket holds together
 export const DEPLOY_TILT = 0 // upright, engines toward the Earth, as filmed on Flights 14 and 15. The satellites leave sideways
 const ALIGNED = 5 * deg
 const RELEASE_TIME = 3 // seconds between pairs
@@ -113,7 +128,7 @@ export const airAt = (s: State) => (atMoon(s) ? 0 : airDensity(s.y))
 export const gravity = (y: number) => G0 * (EARTH / (EARTH + y)) ** 2
 export const mass = (s: State) => {
   const v = VEHICLES[s.id]
-  return v.dry + s.prop + (s.upper ? 0 : v.upperMass)
+  return v.dry + s.prop + (s.upper ? 0 : v.upperMass) + (s.trunk ? 1_000 : 0)
 }
 export const baseX = (s: State) => s.x - Math.sin(s.tilt) * VEHICLES[s.id].ref
 export const baseY = (s: State) => s.y - Math.cos(s.tilt) * VEHICLES[s.id].ref
@@ -125,8 +140,8 @@ export const fullThrust = (v: Vehicle, engines: number, y: number) =>
 export const ascentTilt = (v: Vehicle, y: number) =>
   y < v.turn.start ? 0 : v.turn.max * (1 - Math.exp(-(y - v.turn.start) / v.turn.scale))
 
-/** On the way home: the booster after staging, or the ship. */
-export const returning = (s: State) => (s.upper !== null && s.phase !== 'staging') || s.id === 'ship' || s.id === 'hls'
+/** On the way home: the booster after staging, or whatever flew on without it. */
+export const returning = (s: State) => (s.upper !== null && s.phase !== 'staging') || (s.id !== 'falcon' && s.id !== 'starship')
 /** The tilt that puts the ship's belly square to the airflow. */
 export const bellyFirst = (s: State) => Math.atan2(-s.vy, s.vx)
 
@@ -146,11 +161,12 @@ export function onPad(id: VehicleId, part: Part, assisted: boolean): State {
     upper: null, impact: 0, impactAge: 0, pathError: 0, stress: 0, result: null,
     door: 0, pairs: 0, lost: 0, sinceRelease: 0, burnMiss: 0, orbitError: 0,
     depot: null, docked: 0, dockSpeed: 0, pushX: 0, pushY: 0, moonMiss: 0, lowPoint: 0,
+    trunk: false, chutes: 0, chuteAge: 0, drogueAt: 0, mainsAt: 0, failAt: part === 'escape' ? 60 : Infinity, broken: 0, escaped: false, reaction: 0,
   }
 }
 
 /** How far off centre still counts. Assisted widens the tower catch. */
-export const missLimit = (s: State) => s.assisted && s.id !== 'falcon' ? 8 : VEHICLES[s.id].limits.miss
+export const missLimit = (s: State) => s.assisted && s.id !== 'falcon' && s.id !== 'dragon' ? 8 : VEHICLES[s.id].limits.miss
 
 /** West of the arms, so the way there leads over the tower. */
 const behindTower = (s: State) => s.id !== 'falcon' && s.x < VEHICLES[s.id].target.x - 10
@@ -210,6 +226,8 @@ export const legOf = (s: State): Leg =>
   s.phase === 'pad' || s.phase === 'ascent' || s.phase === 'staging' ? 'ascent'
   : s.phase === 'orbit' || s.phase === 'deploy' ? 'satellites'
   : s.phase === 'descent' && s.id === 'ship' ? (s.y > 20_000 ? 'entry' : 'flop')
+  : s.phase === 'escape' ? 'ascent'
+  : s.phase === 'reentry' && s.escaped ? 'splashdown'
   : s.phase
 
 export const inOrbit = (s: State) => s.phase === 'orbit' || s.phase === 'deploy' || s.phase === 'deorbit'
@@ -217,13 +235,17 @@ const orbitImpact = (vx: number) => VEHICLES.ship.target.x + (vx - ORBIT_SPEED +
 export const linedUp = (s: State) => Math.abs(s.tilt - DEPLOY_TILT) < ALIGNED && Math.abs(s.spin) < SAFE_SPIN
 export const pairReady = (s: State) => s.door === 1 && s.pairs > 0 && s.sinceRelease >= RELEASE_TIME
 
-/** After separation in the satellite mission: the ship flies on with full tanks and the booster is on its own. */
+/** Height of the upper stage's engine exits above the base of the stack. */
+export const upperBase = (id: VehicleId) => VEHICLES[id].length - (id === 'falcon' ? 3 : 0)
+
+/** After separation in a mission that goes on to orbit: the upper stage flies on with full tanks and the booster is on its own. */
 function climbOn(s: State) {
   const u = s.upper!
-  const along = VEHICLES.starship.length - VEHICLES.starship.ref + VEHICLES.ship.ref
+  const id = s.id === 'falcon' ? 'upper' : s.part === 'moon' ? 'hls' : 'ship'
+  const along = upperBase(s.id) - VEHICLES[s.id].ref + VEHICLES[id].ref
   Object.assign(s, {
-    id: s.part === 'moon' ? 'hls' : 'ship', x: u.x + Math.sin(u.tilt) * along, y: u.y + Math.cos(u.tilt) * along, vx: u.vx, vy: u.vy, tilt: u.tilt, hold: u.tilt, upper: null,
-    prop: CLIMB_PROP, on: true, throttle: 1, power: 1, pairs: s.part === 'moon' ? 0 : PAIRS, sinceRelease: RELEASE_TIME,
+    id, x: u.x + Math.sin(u.tilt) * along, y: u.y + Math.cos(u.tilt) * along, vx: u.vx, vy: u.vy, tilt: u.tilt, hold: u.tilt, upper: null,
+    prop: id === 'upper' ? VEHICLES.upper.prop : CLIMB_PROP, on: true, throttle: 1, power: id === 'upper' ? 0 : 1, pairs: id === 'ship' ? PAIRS : 0, sinceRelease: RELEASE_TIME,
   })
   enter(s, 'climb')
 }
@@ -271,7 +293,10 @@ export function timeWarp(s: State, short = false): number {
     if (s.prop < v.reserve * 1.7) return 2 // time to get ready for the separation
     return short ? 4 : 2 // not faster: a careless turn in thick air breaks the rocket
   }
-  if (s.phase === 'climb') return s.phaseTime < 8 ? 1 : short ? 4 : 2 // the booster falls away in real time
+  if (s.phase === 'climb') return s.phaseTime < 8 ? 1 : (short ? 4 : 2) * (s.id === 'upper' ? 2 : 1) // the booster falls away in real time
+  if (s.phase === 'reentry') return s.escaped ? quick : s.y > 75_000 || s.y < 30_000 ? (short ? 5 : 2) : short ? 3 : 1
+  if (s.phase === 'splashdown') // quick on the way down, with time to get ready for each key
+    return s.chutes === 2 ? (s.chuteAge > 8 && s.y > 60 ? (short ? 16 : 8) : 1) : s.chutes === 1 ? (s.chuteAge > 5 && s.y > 2600 ? (short ? 5 : 3) : 1) : short && s.y > 7000 ? 2 : 1
   if (s.phase === 'boostback') return short && s.on && Math.abs(s.impact - v.target.x) > 80_000 ? 4 : 1
   if (s.phase === 'tli') return s.on && s.engines > 1 ? (short ? 6 : 3) : 1
   if (s.phase === 'capture') return s.on && s.engines > 1 ? (short ? 2 : 1) : 1
@@ -329,6 +354,14 @@ export function step(s: State, input: Input, dt = DT) {
   s.phaseTime += dt
   if (s.phase !== 'pad') s.t += dt
   if (pastOrbit(s)) return stepMoon(s, input, dt)
+  if (s.id === 'dragon') return stepDragon(s, input, dt)
+  if (input.escape && canEscape(s)) return escape(s)
+  if (s.broken || (s.phase === 'ascent' && (s.t >= s.failAt || (s.failAt < Infinity && canSeparate(s))))) { // the escape test
+    s.broken += dt
+    s.on = false
+    input = { ...input, engine: false }
+    if (s.broken > BREAKUP) return fail(s, 'Too late to escape', `The rocket broke up ${BREAKUP} seconds after its engines failed.`)
+  }
 
   // Engines and staging
   if (input.engine) {
@@ -459,7 +492,7 @@ export function step(s: State, input: Input, dt = DT) {
   const bend = (q * Math.abs(sinAlpha)) / (s.upper ? v.bendLimit * 1.8 : v.bendLimit)
   // The ship's tiles only cover the belly: the further it turns from the airflow, the more heat gets in.
   const load = s.id === 'ship' ? ((q * sp) / v.loadLimit) * (1 + 5 * (1 + sinAlpha)) : s.upper ? q / v.loadLimit : 0
-  s.stress = Math.max(bend, load)
+  s.stress = Math.max(bend, load, s.broken / BREAKUP)
   if (bend > 1) return fail(s, 'Broke apart', 'Flying sideways to the airflow at this speed tore the rocket apart.')
   if (load > 1 && s.id === 'ship')
     return fail(s, 'Burned up', 'Heat got past the tiles. Keep the belly facing the airflow.')
@@ -511,10 +544,11 @@ function progress(s: State, v: Vehicle, dt: number) {
       s.orbitError = Math.abs(s.y - ORBIT_HEIGHT)
       if (s.orbitError > 60_000 || Math.abs(s.vy) > 400) return fail(s, 'Wrong orbit', `It reached orbital speed at ${(s.y / 1000).toFixed(0)} km, ${s.vy < 0 ? 'falling' : 'climbing'} at ${Math.abs(s.vy).toFixed(0)} m/s. Follow the tilt marker to level out at 275 km.`)
       if (s.part === 'moon') return meet(s)
+      if (s.id === 'upper') return approach(s)
       Object.assign(s, { on: false, vx: ORBIT_SPEED, prop: ORBIT_PROP })
       enter(s, 'orbit')
     } else if (s.prop <= 0) fail(s, 'Too slow for orbit', 'The tanks ran dry before orbital speed. Follow the tilt marker.')
-    else if (s.vy < 0 && base < 50_000) fail(s, 'Fell back', 'The ship dropped back into the air. Keep the engines on and follow the tilt marker.')
+    else if (s.vy < 0 && base < 50_000) fail(s, 'Fell back', 'It dropped back into the air. Keep the engines on and follow the tilt marker.')
   } else if (s.phase === 'ascent') {
     s.pathError += Math.abs(s.tilt - ascentTilt(v, base)) * dt
     if (s.prop < v.reserve * 0.6)
@@ -525,9 +559,10 @@ function progress(s: State, v: Vehicle, dt: number) {
     s.upper = { x: s.x, y: s.y, vx: s.vx, vy: s.vy, tilt: s.tilt, age: 0 }
   } else if (s.phase === 'staging' && s.upper) {
     if (s.upper.age > 1) s.on = false
-    if (s.upper.age < (s.only ? FALCON_IGNITION + 3 : CLEAR)) return // an ascent alone ends here, so it shows the ignition too
+    const goesOn = s.part !== 'full'
+    if (s.upper.age < (s.only ? FALCON_IGNITION + 3 : goesOn && s.id === 'falcon' ? FALCON_IGNITION : CLEAR)) return // an ascent alone ends here, so it shows the ignition too
     if (s.only) return finishLeg(s, v)
-    if (s.part === 'launch' || s.part === 'moon') return climbOn(s)
+    if (goesOn) return climbOn(s)
     s.impact = predictImpact(s)
     enter(s, 'boostback')
   } else if (s.phase === 'boostback') {
@@ -543,9 +578,9 @@ function progress(s: State, v: Vehicle, dt: number) {
 
 const satelliteLine = (s: State): ScoreLine =>
   ({ label: 'Satellites released', value: `${2 * (PAIRS - s.lost)} of ${2 * PAIRS}`, points: 1 - s.lost / PAIRS })
-const orbitLine = (s: State): ScoreLine =>
+export const orbitLine = (s: State): ScoreLine =>
   ({ label: 'Orbit height', value: `${(s.orbitError / 1000).toFixed(1)} km off`, points: points(s.orbitError, 3_000, 60_000) })
-const burnLine = (s: State): ScoreLine =>
+export const burnLine = (s: State): ScoreLine =>
   ({ label: 'Deorbit burn', value: `${(s.burnMiss / 1000).toFixed(1)} km off`, points: points(s.burnMiss, 2_000, DEORBIT_TOLERANCE) })
 
 /** The score of a flight that was one leg only. A landing is scored at touchdown instead. */
@@ -566,7 +601,7 @@ function finishLeg(s: State, v: Vehicle) {
     ])
   } else if (s.from === 'climb') {
     const rise = Math.abs(s.vy)
-    succeed(s, 'In orbit', s.part === 'moon' ? 'The fuel depot is close by.' : 'Starship is ready to release its satellites.', [
+    succeed(s, 'In orbit', s.part === 'moon' ? 'The fuel depot is close by.' : s.id === 'dragon' ? 'The space station is ahead.' : 'Starship is ready to release its satellites.', [
       orbitLine(s),
       { label: 'Climbing or falling', value: `${rise.toFixed(0)} m/s`, points: points(rise, 20, 400) },
     ])

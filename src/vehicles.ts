@@ -1,7 +1,7 @@
 // Rocket data: rounded public figures, adjusted where the game plays better.
 // Units are SI: metres, kilograms, newtons, radians.
 
-export type VehicleId = 'falcon' | 'starship' | 'ship' | 'hls' // starship is the full stack, ship is the upper stage coming home alone, hls is the one for the Moon
+export type VehicleId = 'falcon' | 'starship' | 'ship' | 'hls' | 'upper' | 'dragon' // starship is the full stack, ship is the upper stage coming home alone, hls is the one for the Moon, upper is Falcon's second stage with Dragon on top
 
 export const deg = Math.PI / 180
 
@@ -122,6 +122,47 @@ VEHICLES.hls = {
   control: { rcs: 0.07, gimbal: 0.2, fins: 0 },
   target: { x: 0, y: 0.7 }, // the feet reach this far below the hull
   limits: { sink: 3, drift: 1.5, tilt: 6 * deg, miss: 40 },
+}
+
+// Falcon's second stage carrying Dragon. Its base is the end of the engine bell.
+VEHICLES.upper = {
+  ...VEHICLES.falcon,
+  name: 'Falcon 9 upper stage',
+  dry: 16_000, // with Dragon
+  prop: 107_000,
+  upperMass: 0,
+  reserve: 0,
+  length: 20.5,
+  ref: 8,
+  engineThrust: 1_200_000, // stronger and thriftier than the real one: it takes over slower and higher here
+  vacuumGain: 1,
+  isp: 400,
+  minThrottle: 0.39,
+  engines: { ascent: 1, boostback: 1, entry: 1, landing: 1, final: 1 },
+  control: { rcs: 0.05, gimbal: 0.2, fins: 0 },
+  entryBurn: null,
+}
+
+// The capsule. Its base is the heat shield, the trunk hangs below that.
+VEHICLES.dragon = {
+  ...VEHICLES.upper,
+  name: 'Dragon',
+  dry: 9_600,
+  prop: 1_400,
+  length: 4.6,
+  radius: 2,
+  ref: 1.6,
+  engineThrust: 11_000, // stronger than the real thrusters, which take over ten minutes
+  engines: { ascent: 4, boostback: 4, entry: 4, landing: 4, final: 4 },
+  isp: 300,
+  minThrottle: 0.3,
+  dragUp: 8,
+  dragDown: 18.5, // heat shield first
+  lift: 6, // less than dragDown, so the capsule flies toward the side its nose leans to
+  control: { rcs: 0.3, gimbal: 0, fins: 0 },
+  loadLimit: 420_000_000, // heating (dynamic pressure x speed) with the shield square to the airflow, W/m²
+  target: { x: 40_000, y: 0 }, // at sea, well off the coast
+  limits: { sink: 11, drift: 20, tilt: Math.PI, miss: 1_000 },
 }
 
 export const COAST_X = 700 // east of this line is ocean

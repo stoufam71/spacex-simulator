@@ -160,6 +160,7 @@ export function buildSite(id: VehicleId): Site {
   floor.renderOrder = -500
   floor.position.y = -0.05
   group.add(ground, floor)
+  if (id === 'upper' || id === 'dragon') return { group, update() {}, hide(eye) { group.visible = eye < 40_000 } } // open sea
 
   let arms: THREE.Group[] = []
   let release: ((back: number) => void) | null = null

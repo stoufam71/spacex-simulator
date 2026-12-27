@@ -2,15 +2,18 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { startOf } from './guidance.ts'
-import { buildRocket, type Rocket } from './rockets.ts'
+import { buildRocket, type Rocket, type Top } from './rockets.ts'
 import { onPad, type State } from './sim.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
 
-interface Model { id: VehicleId; stack: boolean; about: [string, string][] }
+interface Model { id: VehicleId; stack: boolean; load?: Top; about: [string, string][] }
 
 export const MODELS: Record<string, Model> = {
   falcon: { id: 'falcon', stack: true, about: [['Height', '70 m'], ['Width', '3.7 m'], ['Engines', '9 Merlin, 1 on the upper stage'], ['Landing', 'Booster lands on its legs']] },
   'falcon-booster': { id: 'falcon', stack: false, about: [['Height', '41 m plus the black interstage'], ['Width', '3.7 m'], ['Engines', '9 Merlin'], ['Landing', 'On four fold-out legs']] },
+  'falcon-dragon': { id: 'falcon', stack: true, load: 'crew', about: [['Height', '65 m'], ['Width', '3.7 m, Dragon 4 m'], ['Engines', '9 Merlin, 1 on the upper stage'], ['Landing', 'Booster lands on its legs, Dragon in the sea']] },
+  'crew-dragon': { id: 'dragon', stack: false, load: 'crew', about: [['Height', '8.1 m with the trunk'], ['Width', '4 m'], ['Engines', '8 SuperDraco to escape, 16 small Draco'], ['Landing', 'In the sea under four parachutes']] },
+  'cargo-dragon': { id: 'dragon', stack: false, load: 'cargo', about: [['Height', '8.1 m with the trunk'], ['Width', '4 m'], ['Engines', '16 small Draco, none to escape'], ['Landing', 'In the sea under four parachutes']] },
   starship: { id: 'starship', stack: true, about: [['Height', '124 m'], ['Width', '9 m'], ['Engines', '33 Raptor 3, 6 on Starship'], ['Landing', 'Both parts are caught by the tower']] },
   'super-heavy': { id: 'starship', stack: false, about: [['Height', '72 m'], ['Width', '9 m'], ['Engines', '33 Raptor 3'], ['Landing', 'Tower arms hold it by two grid fins']] },
   ship: { id: 'ship', stack: false, about: [['Height', '52 m'], ['Width', '9 m'], ['Engines', '6 Raptor 3, 3 of them for vacuum'], ['Landing', 'Tower arms hold it by two pins']] },
@@ -22,7 +25,7 @@ export class Hangar {
   readonly camera = new THREE.PerspectiveCamera(35, 1, 0.2, 2000)
   private controls: OrbitControls
   private panel: HTMLElement
-  private rockets = new Map<VehicleId, Rocket>()
+  private rockets = new Map<string, Rocket>()
   private lamp = new THREE.DirectionalLight(0xdfeaff, 0.9) // follows the camera, so no side is ever black
   private shown: { rocket: Rocket; state: State; height: number } | null = null
 
@@ -50,11 +53,11 @@ export class Hangar {
   }
 
   show(name: string) {
-    const { id, stack } = MODELS[name]
-    let rocket = this.rockets.get(id)
+    const { id, stack, load } = MODELS[name], key = `${id}-${load}`, dragon = id === 'dragon'
+    let rocket = this.rockets.get(key)
     if (!rocket) {
-      rocket = buildRocket(id)
-      this.rockets.set(id, rocket)
+      rocket = buildRocket(id, load)
+      this.rockets.set(key, rocket)
       this.scene.add(rocket.booster, rocket.upper)
     }
     for (const r of this.rockets.values()) r.booster.visible = r.upper.visible = false
@@ -62,10 +65,10 @@ export class Hangar {
     rocket.upper.visible = stack
 
     // A flight state in the pose we want: ready for launch, or coming home with legs, fins and flaps out.
-    const state = stack ? onPad(id, 'full', true) : id === 'ship' ? startOf(id, 'return', true) : id === 'hls' ? onPad(id, 'moon', true) : startOf(id, 'full', true, 'landing')
-    const height = stack ? rocket.stackLength : VEHICLES[id].length
-    Object.assign(state, { x: 0, y: VEHICLES[id].ref - height / 2, tilt: 0, spin: 0, power: 0 }) // centred on the middle of the model
-    if (!stack) state.phase = id === 'ship' ? 'descent' : id === 'hls' ? 'touchdown' : 'landing'
+    const state = stack ? onPad(id, 'full', true) : id === 'ship' ? startOf(id, 'return', true) : id === 'hls' ? onPad(id, 'moon', true) : dragon ? onPad(id, load!, true) : startOf(id, 'full', true, 'landing')
+    const trunk = dragon ? 3.7 : 0, height = trunk + (stack ? rocket.stackLength : VEHICLES[id].length)
+    Object.assign(state, { x: 0, y: VEHICLES[id].ref + trunk - height / 2, tilt: 0, spin: 0, power: 0, trunk: dragon }) // centred on the middle of the model
+    if (!stack && !dragon) state.phase = id === 'ship' ? 'descent' : id === 'hls' ? 'touchdown' : 'landing'
     if (id === 'hls') state.result = { ok: true, title: '', reason: '', score: 0, lines: [] } // standing on the Moon, so the hatch opens
     this.shown = { rocket, state, height }
     this.controls.enabled = true

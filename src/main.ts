@@ -1,4 +1,5 @@
 import { Sound } from './audio.ts'
+import { canEscape } from './dragon.ts'
 import { fly, pilot, startOf } from './guidance.ts'
 import { Hangar, MODELS } from './hangar.ts'
 import { $, forTouch, LEG_NAMES, phaseName, phasesOf, resetHud, showResult, updateHud } from './hud.ts'
@@ -19,12 +20,14 @@ const held = new Set<string>()
 const touches = new Map<number, string>() // finger on a flight button: the key it stands for
 
 // Shown over the cut to the next scene
-const LATER: Partial<Record<State['phase'], string>> = { refuel: 'Near the fuel depot', tli: 'Tanks full, 45 minutes later', capture: 'Three days later', braking: 'Half an orbit later', descent: 'Half an orbit later' }
+const LATER: Partial<Record<State['phase'], string>> = { refuel: 'Near the fuel depot', tli: 'Tanks full, 45 minutes later', capture: 'Three days later', braking: 'Half an orbit later', descent: 'Half an orbit later', docking: 'The next day, near the space station', retro: 'Six months later', reentry: 'Half an orbit later' }
+const later = (s: State) => s.escaped ? undefined : s.phase === 'retro' && s.part === 'cargo' ? 'A month later' : LATER[s.phase]
 
 let playing = false
 let looking = false // the rocket viewer is open
 let camera = 0
 let engineKey = false
+let escapeKey = false
 let wasUrgent = false
 let state: State = onPad('falcon', 'full', true)
 let auto = false // easter egg: type AUTO anywhere and the scripted pilot flies
@@ -33,7 +36,7 @@ let typed = ''
 function choice() {
   const form = new FormData(setup)
   const id = form.get('id') as VehicleId
-  const part = id === 'falcon' ? 'full' : form.get('part') as Part
+  const part = form.get(id === 'falcon' ? 'flight' : 'part') as Part
   const range = form.get('range')
   const leg = form.get('leg') as Leg | null
   const from = range !== 'all' && leg && LEGS[part].includes(leg) ? leg : LEGS[part][0]
@@ -43,6 +46,7 @@ function choice() {
 function preview() {
   const { id, part, assisted, from, range } = choice()
   $('parts').hidden = id === 'falcon'
+  $('flights').hidden = id !== 'falcon'
   $('legs').hidden = range === 'all'
   if ($('legs').dataset.part !== part) { // keeps the chosen phase if the new mission has it too
     $('legs').dataset.part = part
@@ -54,12 +58,16 @@ function preview() {
   }
   $('legs-note').hidden = range !== 'all'
   $('legs-note').textContent = LEGS[part].map((leg) => LEG_NAMES[leg]).join(', ')
-  $('mode-note').textContent = forTouch(part === 'moon'
+  $('mode-note').textContent = forTouch(part === 'escape'
+    ? 'The rocket will fail at some moment. Press E to fire the capsule away, then open its parachutes.'
+    : part === 'crew' || part === 'cargo'
+    ? assisted ? 'Dragon steadies itself. You dock, drop the trunk, brake, steer through the heat and open the parachutes.' : 'Nothing steadies the rocket or Dragon. You stop every turn yourself, and keep the heat shield forward.'
+    : part === 'moon'
     ? assisted ? 'The ship steadies itself and sets its own thrust for the landing. You dock, turn it, and light and cut the engines.' : 'Nothing steadies the rocket, and you set the thrust yourself all the way down to the Moon.'
     : !assisted
     ? id === 'falcon' ? 'Nothing steadies the rocket. You stop every turn yourself.' : 'Nothing steadies the rocket, and you hold the hover yourself with throttle and tilt.'
     : id === 'falcon' ? 'You light the landing burn, the rocket brakes. Let go of A and D to stop drifting.' : 'You light the landing burn, the rocket brakes and hovers. Let go of A and D to stop, hold S to lower it.') + (lengths.value === 'short' ? ' Short: the quiet parts pass faster.' : '')
-  const stack = part === 'moon' ? part : 'full' // with the lander on top, or the usual ship
+  const stack = part === 'moon' || id === 'falcon' ? part : 'full' // with the lander or Dragon on top, or the usual ship
   if (state.id !== id || state.part !== stack || state.phase !== 'pad' || state.result) {
     state = onPad(id, stack, true)
     view.reset(state)
@@ -72,6 +80,7 @@ function play(phase?: string) {
   state = startOf(id, part, assisted, from, only)
   state.auto = auto
   if (phase) fly(state, (s) => phaseName(s) === phase)
+  if (part === 'escape' && (state.phase === 'pad' || state.phase === 'ascent')) state.failAt = 4 + Math.random() * 110
   const phases = phasesOf(state)
   jump.replaceChildren(...(phases.length < 2 ? [] : phases).map((name) => {
     const b = document.createElement('button')
@@ -80,7 +89,7 @@ function play(phase?: string) {
     return b
   }))
   letGo()
-  engineKey = wasUrgent = false
+  engineKey = escapeKey = wasUrgent = false
   playing = true
   paused.close()
   $('menu').hidden = $('result').hidden = true
@@ -120,7 +129,7 @@ function setAuto(on: boolean) {
   auto = on
   state.auto = on && !(state.phase === 'landing' && state.on) // taking over a burn the player started: finish it the careful way
   letGo()
-  engineKey = false
+  engineKey = escapeKey = false
   $('auto').hidden = !on
 }
 
@@ -189,6 +198,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
   if (e.repeat) return
   if (e.code === 'Space') engineKey = true
+  if (e.code === 'KeyE') escapeKey = true
   if (e.code === 'KeyF') nextSpeed()
   held.add(e.code)
 })
@@ -237,15 +247,17 @@ $('pads').addEventListener('pointerdown', (e) => {
   if (!key) return
   e.preventDefault()
   if (key === 'Space') engineKey = true
+  if (key === 'KeyE') escapeKey = true
   touches.set(e.pointerId, key)
   showTouches()
 })
 addEventListener('pointermove', (e) => {
   // A thumb may slide from one arrow to the other. Slipping off a button keeps it held.
   const from = touches.get(e.pointerId)
-  if (!from || from === 'Space') return
+  const once = ['Space', 'KeyE'] // pressed, not held
+  if (!from || once.includes(from)) return
   const key = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-key]')?.dataset.key
-  if (!key || key === from || key === 'Space') return
+  if (!key || key === from || once.includes(key)) return
   touches.set(e.pointerId, key)
   showTouches()
 })
@@ -260,6 +272,7 @@ function readInput(): Input {
     steer: down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'),
     throttle: down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'),
     engine: engineKey,
+    escape: escapeKey,
   }
 }
 
@@ -272,23 +285,24 @@ function frame(now: number) {
   const warp = () => auto && !short ? 1 : timeWarp(state, short) // autopilot keeps to the chosen speed
   if (playing && !paused.open && !state.result) {
     const separated = state.upper !== null
-    const { pairs, phase, id } = state
+    const { pairs, phase, id, trunk, chutes, broken } = state
     // Faster means more ordinary frames, not longer ones, so flight and autopilot behave the same at any speed.
     for (let n = 0; n < Number(speeds.value) && !state.result; n++) {
       const time = Math.min(dt, 0.05) * warp() // a long stall slows the game instead of skipping it
       const steps = Math.ceil(time / DT)
       const input = readInput()
-      engineKey = false
+      engineKey = escapeKey = false
       for (let i = 0; i < steps && !state.result; i++) {
         step(state, input, time / steps)
-        input.engine = false
+        input.engine = input.escape = false
       }
       passed += time
     }
-    if (state.upper && !separated || state.id !== id || state.pairs < pairs && phase === 'deploy') sound.clunk()
+    if (state.upper && !separated || state.id !== id || state.pairs < pairs && phase === 'deploy' || state.trunk !== trunk || state.chutes > chutes) sound.clunk()
+    if (state.broken && !broken) sound.explosion()
     if (state.id !== id) resetHud(state)
-    if (state.phase !== phase && (state.phase !== 'descent' || phase === 'deorbit') && LATER[state.phase]) {
-      $('later').textContent = LATER[state.phase]!
+    if (state.phase !== phase && (state.phase !== 'descent' || phase === 'deorbit') && later(state)) {
+      $('later').textContent = later(state)!
       $('later').animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], 2200)
     }
     const result = state.result as State['result'] // step() may have set it
@@ -304,6 +318,7 @@ function frame(now: number) {
     wasUrgent = urgent
   }
   sound.update(state.result ? view.burn : state.power, Math.sqrt(state.engines || 0.5), airAt(state) / 1.225, state.result ? 0 : dynamicPressure(state), !playing || paused.open)
+  $('escape-key').hidden = $('escape-hint').hidden = !canEscape(state)
   document.body.classList.toggle('chasing', chasing())
   $('tap-view').hidden = !chasing() || !view.turned
   jump.hidden = !auto || !playing || !jump.firstChild
