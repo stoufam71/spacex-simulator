@@ -153,6 +153,7 @@ h2 { font-size: 28px; line-height: 1.15; }
   #models fieldset { grid-template-columns: 1fr 1fr; }
 }
 @media (orientation: portrait) and (max-width: 900px) { #menu { inset: auto 0 0; width: 100%; max-height: 60%; } }
+@media (orientation: portrait) { #result { inset: auto 12px max(12px, env(safe-area-inset-bottom)); transform: none; width: auto; max-width: 480px; margin-inline: auto; } } /* the camera keeps the rocket above it */
 @media (max-height: 940px) {
   #setup { gap: 11px; padding-block: 14px; }
   h1 { font-size: 38px; }
@@ -232,7 +233,7 @@ h2 { font-size: 28px; line-height: 1.15; }
   #setup h1 { font-size: 24px; }
   .lead, .rockets small { display: none; }
   .rockets b { font-size: 16px; }
-  #result { inset: auto 12px max(12px, env(safe-area-inset-bottom)); transform: none; width: auto; padding: 16px 20px; }
+  #result { padding: 16px 20px; }
   h2 { font-size: 22px; }
   #score { margin-top: 4px; font-size: 40px; }
   #lines { gap: 3px 12px; margin-top: 6px; }

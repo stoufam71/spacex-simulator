@@ -63,6 +63,7 @@ export class View {
   private upperBurn = 0
   private frame = 0 // the length the camera frames, and how far below its middle it looks
   private drop = 0
+  private above = 1 // share of the window left over the menu, flight display or score
   private offset = new THREE.Vector3(0, 0, 200)
   private lastMode: CameraMode | null = null
   private shown: ModelId = 'falcon' // the model the flight uses now
@@ -393,8 +394,9 @@ export class View {
     let end = 120_000 // nothing farther than this is drawn
     const height = baseY(s) - v.target.y
     const tall = this.camera.aspect < 1 // an upright phone or tablet
-    // Share of the window left over the menu, or over the flight display (less a little for the hint at the top)
-    const above = mode === 'Menu' ? 1 - $('menu').offsetHeight / innerHeight : tall ? Math.min(1, 1.1 - $('display').offsetHeight / innerHeight) : 1
+    // Share of the window left over the menu, or over the flight display (less a little for the hint at the top) or the score
+    const free = tall ? 1 - Math.max(0, $('display').offsetHeight / innerHeight - 0.1, $('result').offsetHeight / innerHeight) : 1
+    const above = this.above = mode === 'Menu' ? 1 - $('menu').offsetHeight / innerHeight : this.above + (free - this.above) * glide
 
     if (mode === 'Onboard') {
       near = 0.3
