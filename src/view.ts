@@ -8,7 +8,7 @@ import { Debris, Jets, Nozzles, Plasma, Plume, Satellites, Smoke, Wake } from '.
 import type { Hangar } from './hangar.ts'
 import { $ } from './hud.ts'
 import { buildDepot, pushers, smallNozzles } from './lander.ts'
-import { MOON_SPEED, onSmall } from './moon.ts'
+import { fromDepot, MOON_SPEED, onSmall } from './moon.ts'
 import { LOW_SUN, moonShader } from './moonScene.ts'
 import { buildRocket, engineLayout, SLOT, WIND_DOWN, type Rocket } from './rockets.ts'
 import { airAt, atMoon, baseX, baseY, fullThrust, ORBIT_SPEED, pastOrbit, returning, speed, upperPower, type State } from './sim.ts'
@@ -48,7 +48,7 @@ export class View {
   private smoke = new Smoke(this.noise)
   private debris = new Debris()
   private satellites = new Satellites()
-  private depot: THREE.Group | null = null
+  private depot: ReturnType<typeof buildDepot> | null = null
   private small = new Nozzles(this.noise, smallNozzles(VEHICLES.hls.radius), 9, new THREE.Color(2.2, 1.5, 1.9))
   private thrusters = Object.entries(pushers(VEHICLES.hls.radius)).map(([way, places]) => ({ way, jets: new Nozzles(this.noise, places, 7, new THREE.Color(0.75, 0.8, 0.9)) }))
   private phase: State['phase'] = 'pad'
@@ -190,7 +190,7 @@ export class View {
       if (id === 'hls') {
         rocket.booster.add(this.small.group, ...this.thrusters.map((t) => t.jets.group))
         this.depot = buildDepot(v.radius)
-        this.scene.add(this.depot)
+        this.scene.add(this.depot.group)
       }
     }
     return m
@@ -256,8 +256,11 @@ export class View {
       this.small.update(this.time, dt, onSmall(s) ? power : 0)
       const firing: Record<string, number> = s.phase === 'refuel' && !s.result ? { east: s.pushX, west: -s.pushX, up: s.pushY, down: -s.pushY } : {}
       for (const { way, jets } of this.thrusters) jets.update(this.time, dt, Math.min(1, Math.max(0, firing[way] ?? 0) * 4))
-      this.depot.visible = s.depot !== null
-      if (s.depot) this.depot.position.set(s.depot.x, s.depot.y - VEHICLES.hls.ref, 0)
+      this.depot.group.visible = s.depot !== null
+      if (s.depot) {
+        this.depot.group.position.set(s.depot.x, s.depot.y - VEHICLES.hls.ref, 0)
+        this.depot.dock(1 - THREE.MathUtils.smoothstep(s.docked > 0 ? 0 : fromDepot(s).gap, 6, 25))
+      }
     }
     const heat = airAt(s) * speed(s) ** 3
 

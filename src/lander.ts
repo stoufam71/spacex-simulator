@@ -1,25 +1,33 @@
 // Starship HLS and the fuel depot, from SpaceX's renders. Heights are metres above the skirt.
 import * as THREE from 'three'
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { add, addEngines, box, dark, engineBay, engineLayout, lathe, metal, SHIP_EXIT, shipHull, solar, tube } from './rockets.ts'
-import { deg } from './vehicles.ts'
+import { add, addEngines, box, dark, engineBay, engineLayout, lathe, SHIP_EXIT, shipHull, tube } from './rockets.ts'
+import { deg, VEHICLES } from './vehicles.ts'
 
+const close = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } // for sheets that lie flush on the hull
 const paint = new THREE.MeshStandardMaterial({ color: 0xe6e7e6, roughness: 0.5, metalness: 0.02 })
-const line = new THREE.MeshStandardMaterial({ color: 0x9a9da0, roughness: 0.6 })
-const lit = new THREE.MeshStandardMaterial({ color: 0x221d14, emissive: 0xffe2ad, emissiveIntensity: 1.5 })
+const line = new THREE.MeshStandardMaterial({ color: 0x9a9da0, roughness: 0.6, ...close })
+const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.35, 1.1), ...close })
+const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1.5, 2.4) })
+const cabin = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.08, 0.98, 0.8) })
+const strut = new THREE.MeshStandardMaterial({ color: 0x54575c, roughness: 0.5, metalness: 0.35 })
+const black = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.6, metalness: 0.05 })
+const inside = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }) // walls of the openings, darker deeper in
+const bell = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.5, metalness: 0.7, side: THREE.DoubleSide })
 
-const BAND = { low: 31, high: 33.3 } // the black band with the landing engines
-const LIFT = -24 // degrees around the hull: the elevator, turned a little away from the camera
-const LEG = { top: 6.6, out: 3.3, down: 2 } // the feet stand this far outside and below the hull
-const SMALL = 24 // landing engines
+const BAND = { low: 30.85, high: 32.85 } // the black band with the landing engines
+const LIFT = 0 // degrees around the hull: the elevator. The cameras look from about 18, as in SpaceX's pictures
+const LEG = { out: 3.45, down: VEHICLES.hls.target.y, joint: 1.55 } // the feet stand this far outside and below the hull; the braces meet the leg this far above its tip
+const SMALL = Array.from({ length: 18 }, (_, i) => LIFT + 30 + Math.floor(i / 3) * 60 + ((i % 3) - 1) * 12) // degrees around the hull: landing engines in six groups of three
 
 /** Puts a part on the hull, `angle` degrees from the side that faces the camera. */
 const onHull = (g: THREE.BufferGeometry, r: number, angle: number, y: number) => g.translate(0, y, r).rotateY(angle * deg)
 
 /** Where the landing engines' flames start, and which way they go. */
-export const smallNozzles = (r: number) => Array.from({ length: SMALL }, (_, i) => {
-  const a = (LIFT + (i + 0.5) * (360 / SMALL)) * deg
-  return { at: new THREE.Vector3(Math.sin(a) * (r + 0.25), 31.55, Math.cos(a) * (r + 0.25)), way: new THREE.Vector3(Math.sin(a) * 0.35, -0.94, Math.cos(a) * 0.35) }
+export const smallNozzles = (r: number) => SMALL.map((angle) => {
+  const a = angle * deg
+  return { at: new THREE.Vector3(Math.sin(a) * (r - 0.25), 32.25, Math.cos(a) * (r - 0.25)), way: new THREE.Vector3(Math.sin(a) * 0.53, -0.85, Math.cos(a) * 0.53) }
 })
 
 /** The thrusters that push the ship east, west, up and down: gas leaves the other way. */
@@ -39,48 +47,210 @@ function stretch(bar: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3) {
   bar.quaternion.setFromUnitVectors(up, way.normalize())
 }
 
+const radiusAt = (y: number) => shipHull(y, y + 0.01)[0][0]
+
+/** A sheet that follows the hull, `wide` degrees around it. */
+function sheet(from: number, to: number, angle: number, wide: number, grow = 0) {
+  const steps = to <= 38 ? 1 : 8
+  const outline = Array.from({ length: steps + 1 }, (_, i) => {
+    const y = from + ((to - from) * i) / steps
+    return new THREE.Vector2(radiusAt(y) + grow, y)
+  })
+  return new THREE.LatheGeometry(outline, Math.max(2, Math.ceil(wide / 4)), (angle - wide / 2) * deg, wide * deg)
+}
+
+/** An opening in the hull: half its width and height, `square` 2 for an oval and more for a box, and how far it goes in and up. */
+interface Hole { angle: number; cell: number; w: number; h: number; square: number; deep: number; rise: number; shade: [rim: number, end: number] }
+
+/** The hull around one opening, `cell` degrees wide, the walls of the opening, and what closes it at the end. */
+function opening(o: Hole, from: number, to: number) {
+  const N = 40, middle = (from + to) / 2, rings = Math.max(2, Math.ceil(o.cell / 6)), depths = 5
+  const build = (rows: number, at: (k: number, c: number, s: number) => [angle: number, y: number, inward: number, up: number], shade?: (k: number) => number) => {
+    const position: number[] = [], normal: number[] = [], color: number[] = [], index: number[] = []
+    for (let k = 0; k <= rows; k++) for (let i = 0; i <= N; i++) {
+      const [angle, y, inward, up] = at(k, Math.cos((i / N) * Math.PI * 2), Math.sin((i / N) * Math.PI * 2))
+      const a = o.angle * deg + angle, r = radiusAt(y) - inward, slope = (radiusAt(y - 0.05) - radiusAt(y + 0.05)) / 0.1
+      position.push(Math.sin(a) * r, y + up, Math.cos(a) * r)
+      normal.push(...new THREE.Vector3(Math.sin(a), slope, Math.cos(a)).normalize().toArray())
+      if (shade) color.push(shade(k), shade(k), shade(k))
+      if (k < rows && i < N) { const p = k * (N + 1) + i, q = p + N + 1; index.push(p, q, q + 1, p, q + 1, p + 1) }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3))
+    if (shade) g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3))
+    else g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((position.length / 3) * 2), 2))
+    g.setIndex(index)
+    return g
+  }
+  const bend = (v: number) => Math.sign(v) * Math.abs(v) ** (2 / o.square)
+  const rim = (c: number, s: number): [number, number] => [(bend(c) * o.w) / radiusAt(middle), middle + bend(s) * o.h]
+  const skin = build(rings, (k, c, s) => {
+    const [a, y] = rim(c, s), most = Math.max(Math.abs(c), Math.abs(s)), f = k / rings
+    return [a + ((c / most) * (o.cell / 2) * deg - a) * f, y + (middle + ((s / most) * (to - from)) / 2 - y) * f, 0, 0]
+  })
+  const [first, last] = o.shade
+  const walls = build(depths, (k, c, s) => [...rim(c, s), (o.deep * k) / depths, (o.rise * k) / depths], (k) => first + (last - first) * Math.sqrt(k / depths))
+  walls.computeVertexNormals()
+  const end = build(1, (k, c, s) => { const [a, y] = rim(c, s); return [a * k, middle + (y - middle) * k, o.deep, o.rise] })
+  return { skin, walls, end }
+}
+
+/** A ring of hull with openings in it, `start` to `stop` degrees around. */
+function belt(from: number, to: number, holes: Hole[], start = 0, stop = 360) {
+  const cut = holes.map((o) => opening(o, from, to)), skin = cut.map((c) => c.skin)
+  let at = start
+  for (const o of [...holes].sort((a, b) => a.angle - b.angle)) {
+    const edge = o.angle - o.cell / 2
+    if (edge > at + 0.01) skin.push(sheet(from, to, (at + edge) / 2, edge - at))
+    at = o.angle + o.cell / 2
+  }
+  if (stop > at + 0.01) skin.push(sheet(from, to, (at + stop) / 2, stop - at))
+  return { skin, walls: cut.map((c) => c.walls), ends: cut.map((c) => c.end) }
+}
+
+/** The depot's round docking sockets: two pairs on the side that faces the other ship, `side` degrees around. */
+const SOCKET = { low: 8.9, high: 40.3, spread: 34 }
+const sockets = (side: number): Hole[] => [-1, 1].map((k) => ({ angle: side + k * SOCKET.spread, cell: 9, w: 0.3, h: 0.3, square: 2, deep: 0.35, rise: 0, shade: [0.35, 0.02] }))
+
+/** The outline of a door, flush with the hull. */
+const outline = (low: number, high: number, angle: number, wide: number) => [
+  ...[low, high].map((y) => sheet(y, y + 0.035, angle, wide, 0.008)), ...[-1, 1].map((side) => sheet(low, high, angle + (side * wide) / 2, 0.45, 0.008)),
+]
+
+/** A picture for a sheet, drawn in metres from its top left corner. */
+function picture(wide: number, high: number, draw: (c: CanvasRenderingContext2D) => void, detail = 150) {
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(wide * detail)
+  canvas.height = Math.round(high * detail)
+  const c = canvas.getContext('2d')!
+  c.scale(canvas.width / wide, canvas.height / high)
+  draw(c)
+  const map = new THREE.CanvasTexture(canvas)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.wrapS = THREE.RepeatWrapping
+  map.anisotropy = 8
+  return map
+}
+
+const QUARTER = (Math.PI / 2) * 4.5 // metres around the hull
+let skins: Record<'foot' | 'depotFoot' | 'hatch' | 'mark' | 'beam', THREE.Material> | null = null
+function makeSkins() {
+  /** The black foot, with one tall panel in each `wide` metres of it. */
+  const footing = (wide: number, ring: number, top: number, high: number, low: number) => {
+    const map = picture(wide, 8, (c) => {
+      const m = wide / 2, edge = 8 - ring
+      c.fillStyle = '#1a1b1e'
+      c.beginPath()
+      c.moveTo(0, 8)
+      c.lineTo(0, edge)
+      c.lineTo(m - low, edge)
+      c.arcTo(m - high, 8 - top, m, 8 - top, 0.4)
+      c.arcTo(m + high, 8 - top, m + low, edge, 0.4)
+      c.lineTo(m + low, edge)
+      c.lineTo(wide, edge)
+      c.lineTo(wide, 8)
+      c.fill()
+    }, 145)
+    map.repeat.x = Math.round((4 * QUARTER) / wide)
+    return map
+  }
+  const hatch = picture(2.9, 2.4, (c) => {
+    c.fillStyle = '#e9eae9'
+    c.fillRect(0, 0, 2.9, 2.4)
+    c.strokeStyle = '#8d9094'
+    c.lineWidth = 0.04
+    c.strokeRect(0.02, 0.02, 2.86, 2.36)
+    // The flag
+    c.fillStyle = '#f4f4f4'
+    c.fillRect(1.1, 1.45, 0.7, 0.38)
+    c.fillStyle = '#b3242f'
+    for (let i = 0; i < 7; i++) c.fillRect(1.1, 1.45 + i * 0.0585, 0.7, 0.029)
+    c.fillStyle = '#27365f'
+    c.fillRect(1.1, 1.45, 0.29, 0.205)
+    // NASA's lettering
+    c.translate(0.32, 0.55)
+    c.scale(0.62, 0.62)
+    c.strokeStyle = '#d5281f'
+    c.lineWidth = 0.17
+    c.lineJoin = 'round'
+    const a = (x: number) => { c.moveTo(x, 1); c.lineTo(x + 0.31, 0.14); c.quadraticCurveTo(x + 0.4, -0.08, x + 0.49, 0.14); c.lineTo(x + 0.8, 1) }
+    c.beginPath()
+    c.moveTo(0, 1); c.lineTo(0, 0.2); c.bezierCurveTo(0, -0.05, 0.2, -0.05, 0.28, 0.15)
+    c.lineTo(0.5, 0.85); c.bezierCurveTo(0.58, 1.05, 0.78, 1.05, 0.78, 0.8); c.lineTo(0.78, 0)
+    a(0.98)
+    c.moveTo(2.68, 0.04); c.lineTo(2.18, 0.04); c.bezierCurveTo(1.86, 0.04, 1.86, 0.5, 2.18, 0.5)
+    c.lineTo(2.42, 0.5); c.bezierCurveTo(2.76, 0.5, 2.76, 0.96, 2.42, 0.96); c.lineTo(1.9, 0.96)
+    a(2.83)
+    c.stroke()
+  }, 220)
+  const mark = picture(1.6, 0.9, (c) => { // the X with its long tail
+    c.strokeStyle = '#1b1d20'
+    c.lineWidth = 0.12
+    c.beginPath(); c.moveTo(0.12, 0.3); c.lineTo(0.66, 0.82); c.stroke()
+    c.lineWidth = 0.09
+    c.beginPath(); c.moveTo(0.1, 0.82); c.quadraticCurveTo(0.65, 0.2, 1.5, 0.1); c.stroke()
+  }, 200)
+  const beam = picture(3, 3.6, (c) => { // lamp light on the hull, falling off downward
+    const glow = c.createRadialGradient(1.5, 0, 0.1, 1.5, 0, 3.5)
+    glow.addColorStop(0, 'rgba(255,255,255,0.85)')
+    glow.addColorStop(1, 'rgba(255,255,255,0)')
+    c.filter = 'blur(6px)'
+    c.fillStyle = glow
+    c.beginPath(); c.moveTo(1.2, 0); c.lineTo(1.8, 0); c.lineTo(2.8, 3.6); c.lineTo(0.2, 3.6); c.fill()
+  }, 60)
+  const clear = { transparent: true, depthWrite: false, ...close }
+  const flat = (map: THREE.Texture, more: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ map, roughness: 0.6, metalness: 0.05, ...more })
+  return {
+    foot: flat(footing(QUARTER, 1.55, 7.95, 1.03, 1.65), clear), depotFoot: flat(footing(2 * QUARTER, 2.1, 6.9, 0.8, 1.9), clear), hatch: flat(hatch, close), mark: flat(mark, clear),
+    beam: new THREE.MeshBasicMaterial({ map: beam, color: 0xfff6e6, transparent: true, opacity: 0.55, depthWrite: false, ...close }),
+  }
+}
+
+/** Round parts end to end along y: radius at the start and end, then where each starts and ends. */
+const turned = (parts: [r0: number, r1: number, y0: number, y1: number][], segments = 28) =>
+  mergeGeometries(parts.map(([r0, r1, y0, y1]) => tube(r0, y1 - y0, r1, segments).translate(0, (y0 + y1) / 2, 0)))
+
 /** Builds the lander on `group`, standing on y = L. Returns what moves the legs: 0 folded, 1 out. */
 export function buildLander(group: THREE.Group, r: number, L: number): (open: number) => void {
-  add(group, lathe([[r, 0], ...shipHull(0.02, 52)]), paint, 0, L)
-  // Weld lines, and the frames of the cabin doors
-  const seams = [8.6, 14.2, 19.8, 25.4, 38].map((y) => new THREE.TorusGeometry(r + 0.005, 0.018, 4, 96).rotateX(Math.PI / 2).translate(0, y, 0))
-  add(group, mergeGeometries(seams), line, 0, L)
+  const skin = (skins ??= makeSkins())
+  const strip = 17 // degrees: the elevator's track
 
-  // Black band, open where the elevator passes
-  const gap = 9 * deg, start = LIFT * deg + gap / 2
-  const band = new THREE.CylinderGeometry(r + 0.05, r + 0.05, BAND.high - BAND.low, 90, 1, true, start, Math.PI * 2 - gap)
-  add(group, band.translate(0, (BAND.low + BAND.high) / 2, 0), dark, 0, L)
-  const bells = Array.from({ length: SMALL }, (_, i) => onHull(tube(0.42, 0.75, 0.2, 16).rotateX(-0.35), r + 0.12, LIFT + (i + 0.5) * (360 / SMALL), 31.9))
-  add(group, mergeGeometries(bells), metal, 0, L)
+  // Hull, in rings from the foot up: sockets, the band with the landing engines, cabin windows, nose
+  const engines: Hole[] = SMALL.map((angle) => ({ angle, cell: 12, w: 0.38, h: 0.72, square: 2, deep: 0.7, rise: 1.12, shade: [0.035, 0.002] })) // tubes that lean up into the hull
+  const blue: Hole[] = [1, 2, 3, 4, 5].map((i) => ({ angle: LIFT + i * 60, cell: 24, w: 0.05, h: 0.2, square: 8, deep: 0.04, rise: 0, shade: [0.05, 0.05] }))
+  const windows: Hole[] = Array.from({ length: 10 }, (_, i) => ({ angle: LIFT + (i - 4.5) * 7.9, cell: 7.9, w: 0.255, h: 0.69, square: 4.5, deep: 0.05, rise: 0, shade: [0.14, 0.1] }))
+  const high = belt(39.5, 41.1, windows, LIFT - 180, LIFT + 180)
+  const panes = windows.map((o) => opening({ ...o, w: 0.222, h: 0.657, deep: 0.035 }, 39.5, 41.1).end)
+  const band = belt(BAND.low, BAND.high, [...engines, ...blue], LIFT + strip / 2, LIFT + 360 - strip / 2)
+  const around = (from: number, to: number) => sheet(from, to, 0, 360)
+  add(group, mergeGeometries([
+    around(0, BAND.low), sheet(BAND.low, BAND.high, LIFT, strip), around(BAND.high, 39.51), ...high.skin,
+  ]), paint, 0, L)
+  add(group, lathe(shipHull(41.09, 52)), paint, 0, L)
+  add(group, mergeGeometries(band.skin), black, 0, L)
+  add(group, mergeGeometries([...high.walls, ...band.walls]), inside, 0, L)
+  add(group, mergeGeometries(band.ends.slice(0, SMALL.length)), new THREE.MeshBasicMaterial({ color: 0x030304 }), 0, L)
+  add(group, mergeGeometries(band.ends.slice(SMALL.length)), glow, 0, L)
+  add(group, mergeGeometries(high.ends), new THREE.MeshStandardMaterial({ color: 0x4a4c50, roughness: 0.7 }), 0, L)
+  add(group, mergeGeometries(panes), cabin, 0, L)
+  const bars = windows.map((o) => sheet(40.285, 40.315, o.angle, 5.6, -0.03)) // each window is split across the middle
+  add(group, mergeGeometries(bars), dark, 0, L)
+  const bells = SMALL.map((angle) => onHull(new THREE.CylinderGeometry(0.1, 0.3, 0.6, 24, 1, true).rotateX(-0.559), r - 0.45, angle, 32.57))
+  add(group, mergeGeometries(bells), bell, 0, L)
 
-  // Cabin windows, the hatch with its lamp, and the elevator's rails
-  const windows = Array.from({ length: 11 }, (_, i) => onHull(box(0.5, 1.05, 0.06), shipHull(41, 41.1)[0][0] - 0.01, LIFT - 14 + i * 9, 41))
-  add(group, mergeGeometries(windows), lit, 0, L)
-  const frame = (w: number, h: number, angle: number, y: number) => [
-    onHull(box(w, 0.05, 0.05), r, angle, y), onHull(box(w, 0.05, 0.05), r, angle, y + h),
-    onHull(box(0.05, h, 0.05), r, angle - w / 2 / r / deg, y + h / 2), onHull(box(0.05, h, 0.05), r, angle + w / 2 / r / deg, y + h / 2),
-  ]
-  add(group, mergeGeometries([...frame(2.5, 2.9, LIFT, 34.2), ...frame(2.6, 1.2, LIFT + 52, 36.6)]), line, 0, L)
-  add(group, onHull(box(0.7, 0.12, 0.2), r, LIFT, 37.4), lit, 0, L)
-  add(group, mergeGeometries([-1, 1].map((side) => onHull(box(0.09, 32, 0.12), r, LIFT + side * 5, 18.2))), metal, 0, L)
-  add(group, mergeGeometries([onHull(box(1, 0.1, 1.1), r + 0.5, LIFT, 2.2), onHull(box(1, 1.1, 0.06), r + 1, LIFT, 2.7)]), metal, 0, L) // the elevator's platform
+  // The elevator's rails, the hatch and the outline of the cargo door
+  add(group, mergeGeometries([-1, 1].map((side) => onHull(box(0.045, 34.2, 0.1), r, LIFT + (side * strip) / 2, 17.1))), line, 0, L).castShadow = false
+  add(group, sheet(34.2, 36.6, LIFT, 37, 0.012), skin.hatch, 0, L)
+  add(group, sheet(2.1, 3, LIFT + 3, 20.4, 0.012), skin.mark, 0, L)
+  add(group, mergeGeometries(outline(36.75, 38.1, LIFT + 52, 38)), line, 0, L)
 
-  // Black foot with four tall panels, one behind each leg
-  add(group, new THREE.CylinderGeometry(r + 0.04, r + 0.04, 0.9, 72, 1, true).translate(0, 0.45, 0), dark, 0, L)
-  const panels = [0, 1, 2, 3].map((k) => {
-    const shape = new THREE.CylinderGeometry(r + 0.045, r + 0.045, 6.6, 14, 1, true, -0.3, 0.6)
-    const p = shape.getAttribute('position')
-    for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { // narrower at the top
-      const a = Math.atan2(p.getX(i), p.getZ(i)) * 0.62
-      p.setXYZ(i, Math.sin(a) * (r + 0.045), p.getY(i), Math.cos(a) * (r + 0.045))
-    }
-    return shape.translate(0, 0.9 + 3.3, 0).rotateY((45 + k * 90) * deg)
-  })
-  add(group, mergeGeometries(panels), dark, 0, L)
+  // Lamps, flush with the hull, and their light on it
+  add(group, mergeGeometries([sheet(37.62, 37.69, LIFT, 3, 0.012), ...[0, 90, 180, 270].map((a) => sheet(7.8, 7.96, LIFT + a, 10.5, 0.012))]), lamp, 0, L)
+  add(group, mergeGeometries([sheet(36.6, 37.6, LIFT, 30, 0.014), ...[0, 90, 180, 270].map((a) => sheet(4.3, 7.8, LIFT + a, 38, 0.014))]), skin.beam, 0, L)
 
-  // Refuelling port on the side that meets the depot
-  const port = (g: THREE.BufferGeometry, x: number) => g.rotateZ(Math.PI / 2).translate(r + x, 20, 0)
-  add(group, mergeGeometries([port(tube(0.8, 0.3, 0.8, 28), 0.1), port(tube(0.45, 0.5, 0.45, 20), 0.2)]), metal, 0, L)
+  // Black foot with a tall panel behind each leg
+  add(group, sheet(0, 8, LIFT + 180, 360, 0.012), skin.foot, 0, L)
 
   const layout = engineLayout('hls')
   engineBay(group, r, L, 3.4, 12)
@@ -90,40 +260,67 @@ export function buildLander(group: THREE.Group, r: number, L: number): (open: nu
   const legs = [0, 1, 2, 3].map((k) => {
     const leg = new THREE.Group()
     leg.position.y = L
-    leg.rotation.y = -(45 + k * 90) * deg // its own +x points out
+    leg.rotation.y = (LIFT + 45 + k * 90 - 90) * deg // its own +x points out
     group.add(leg)
-    const main = add(leg, tube(0.2, 1, 0.16, 12), dark)
-    const braces = [-1, 1].map((side) => ({ side, bar: add(leg, tube(0.11, 1, 0.11, 8), dark) }))
-    const foot = add(leg, tube(0.75, 0.2, 0.5, 20), dark)
-    return { main, braces, foot }
+    add(leg, new ConvexGeometry([-1, 1].flatMap((z) => [ // the cover over the hinge
+      new THREE.Vector3(r - 0.1, 7.55, z * 0.07), new THREE.Vector3(r + 0.03, 7.5, z * 0.07), new THREE.Vector3(r + 0.7, 6.85, z * 0.2), new THREE.Vector3(r - 0.1, 6.5, z * 0.42),
+    ])), strut)
+    const upper = add(leg, turned([[0.12, 0.23, -0.5, -0.46], [0.23, 0.23, -0.46, -0.14], [0.25, 0.25, -0.14, 0.5]]), strut)
+    const lower = add(leg, mergeGeometries([ // from the collar to the pointed end that stands on the foot
+      turned([[0.25, 0.25, -2, -1.75], [0.33, 0.33, -1.75, -1.42], [0.33, 0.27, -1.42, -1.25], [0.27, 0.27, -1.25, -0.42], [0.27, 0.07, -0.42, 0]]),
+      ...[-1, 1].map((z) => box(0.26, 0.3, 0.3).translate(0, -LEG.joint, z * 0.36)),
+    ]), strut)
+    const braces = [-1, 1].map((side) => ({
+      side, bar: add(leg, turned([[0.07, 0.07, -0.5, -0.44], [0.16, 0.16, -0.44, 0.04], [0.14, 0.14, 0.04, 0.44], [0.08, 0.08, 0.44, 0.5]]), strut),
+    }))
+    const foot = add(leg, turned([[0.84, 1, 0, 0.1], [1, 1, 0.1, 0.13], [0.16, 0.1, 0.13, 0.24]], 48), strut)
+    return { upper, lower, braces, foot }
   })
   return (open) => {
-    const foot = new THREE.Vector3(r + 0.3 + open * (LEG.out - 0.3), 0.35 - open * (LEG.down + 0.25), 0)
+    const top = new THREE.Vector3(r + 0.42, 6.65, 0)
+    const tip = new THREE.Vector3(r + 0.36 + open * (LEG.out - 0.36), 1.25 - open * (1.25 + LEG.down - 0.2), 0)
+    const way = tip.clone().sub(top).normalize()
     for (const leg of legs) {
-      stretch(leg.main, new THREE.Vector3(r + 0.15, LEG.top, 0), foot)
-      for (const { side, bar } of leg.braces) stretch(bar, new THREE.Vector3(r * 0.93, 0.5, side * 1.7), foot)
-      leg.foot.position.copy(foot).setY(foot.y - 0.02)
+      stretch(leg.upper, top, tip.clone().addScaledVector(way, -1.9))
+      leg.lower.position.copy(tip)
+      leg.lower.quaternion.copy(leg.upper.quaternion)
+      const joint = tip.clone().addScaledVector(way, -LEG.joint)
+      for (const { side, bar } of leg.braces) stretch(bar, new THREE.Vector3(Math.cos(31 * deg) * r, 0.35, side * Math.sin(31 * deg) * r), joint.clone().setZ(side * 0.4))
+      leg.foot.rotation.z = (open - 1) * (Math.PI / 2) // folded flat against the leg until it opens
+      leg.foot.position.copy(tip).add(new THREE.Vector3((1 - open) * 0.25, -0.2 * open, 0))
     }
   }
 }
 
-/** The fuel depot: a ship that stays in orbit, with solar wings and a port toward the lander. Its origin is the foot of the hull. */
+/** The fuel depot, from SpaceX's render: a longer ship, all white, with no flaps or tiles, that stays in orbit. Its origin is the foot of the hull.
+ * `dock` slides the docking frame out: 0 inside the hull, 1 touching the lander. */
 export function buildDepot(r: number) {
   const group = new THREE.Group()
-  add(group, lathe([[r, 0], ...shipHull(0.02, 52)]), paint)
-  const rings = [1, 9, 17, 25, 33, 38].map((y) => new THREE.TorusGeometry(r + 0.01, 0.07, 6, 72).rotateX(Math.PI / 2).translate(0, y, 0))
-  add(group, mergeGeometries(rings), metal)
-  add(group, mergeGeometries([2.2, 35.4].map((y) => new THREE.CylinderGeometry(r + 0.03, r + 0.03, 1.8, 72, 1, true).translate(0, y, 0))), dark)
+  const skin = (skins ??= makeSkins())
+  const LONGER = 5.4, FACE = 270 // metres of extra tank, and the side that meets the lander
+  const low = belt(SOCKET.low - 0.4, SOCKET.low + 0.4, sockets(FACE)), high = belt(SOCKET.high - LONGER - 0.4, SOCKET.high - LONGER + 0.4, sockets(FACE))
+  const around = (from: number, to: number) => sheet(from, to, 0, 360)
+  add(group, mergeGeometries([around(0, 8.51), ...low.skin, around(9.29, 30)]), paint)
+  add(group, mergeGeometries([around(30 - LONGER, 34.51), ...high.skin, around(35.29, 38.01)]), paint, 0, LONGER)
+  add(group, lathe(shipHull(38, 52)), paint, 0, LONGER)
+  add(group, mergeGeometries([...low.walls, ...high.walls.map((g) => g.translate(0, LONGER, 0))]), inside)
+  add(group, mergeGeometries([...low.ends, ...high.ends.map((g) => g.translate(0, LONGER, 0))]), new THREE.MeshBasicMaterial({ color: 0x030304 }))
+  add(group, mergeGeometries([FACE - 48, FACE + 48, FACE + 132, FACE + 228].flatMap((a) => outline(36.6, 38.1, a, 42))), line, 0, LONGER)
+  add(group, sheet(0, 8, FACE, 360, 0.012), skin.depotFoot)
   engineBay(group, r, 0, 3.4, 12)
+  addEngines(group, 'raptor', engineLayout('hls').slice(0, 3), SHIP_EXIT)
   addEngines(group, 'raptorVacuum', engineLayout('hls').slice(3), 0.05)
-  // Solar wings toward and away from the camera, so they never hide the port
-  for (const side of [-1, 1]) {
-    add(group, tube(0.15, 3, 0.15, 10).rotateX(Math.PI / 2), metal, 0, 27, side * (r + 1.4))
-    for (let i = 0; i < 4; i++) add(group, box(0.08, 6, 3.6), solar, 0, 27, side * (r + 4.6 + i * 3.8))
-  }
-  const port = (g: THREE.BufferGeometry, x: number) => g.rotateZ(Math.PI / 2).translate(-r - x, 20, 0)
-  add(group, mergeGeometries([port(tube(0.6, 1.3, 0.6, 28), 0.6), port(new THREE.TorusGeometry(0.85, 0.12, 8, 32).rotateX(Math.PI / 2), 1.2)]), metal)
-  const lamps = [-1, 1].map((side) => box(0.15, 0.22, 0.22).translate(-r - 0.05, 20 + side * 1.6, 0))
-  add(group, mergeGeometries(lamps), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 3, 0.9) }))
-  return group
+
+  // Docking frame: a probe from each socket toward the lander, and two long rails between the ships
+  const reach = Math.sin((90 - SOCKET.spread) * deg) * r, side = Math.cos((90 - SOCKET.spread) * deg) * r
+  const frame = [-1, 1].flatMap((k) => [
+    ...[SOCKET.low, SOCKET.high].flatMap((y) => [
+      tube(0.11, 2.9, 0.11, 12).rotateZ(Math.PI / 2).translate(-reach - 1.25, y, k * side),
+      tube(0.12, 0.35, 0.2, 16).rotateZ(Math.PI / 2).translate(-reach - 2.75, y, k * side),
+    ]),
+    tube(0.09, SOCKET.high - SOCKET.low, 0.09, 10).translate(-r - 0.75, (SOCKET.low + SOCKET.high) / 2, k * side),
+  ])
+  frame.push(...[SOCKET.low, SOCKET.high].map((y) => tube(0.08, 2 * side, 0.08, 10).rotateX(Math.PI / 2).translate(-r - 0.75, y, 0)))
+  const slide = add(group, mergeGeometries(frame), dark)
+  return { group, dock: (out: number) => { slide.position.x = (1 - out) * 3.1; slide.visible = out > 0 } }
 }

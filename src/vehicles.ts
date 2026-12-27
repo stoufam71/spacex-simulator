@@ -120,7 +120,7 @@ VEHICLES.hls = {
   reserve: 0,
   isp: 355,
   control: { rcs: 0.07, gimbal: 0.2, fins: 0 },
-  target: { x: 0, y: 2 }, // the feet reach 2 m below the hull
+  target: { x: 0, y: 0.7 }, // the feet reach this far below the hull
   limits: { sink: 3, drift: 1.5, tilt: 6 * deg, miss: 40 },
 }
 

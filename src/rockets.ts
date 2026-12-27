@@ -305,7 +305,7 @@ export const SLOT = { y: 35.75, height: 1, half: 0.98 } // half: half its width,
 const satelliteBody = mergeGeometries([box(3.2, 0.22, 6.4), box(2.2, 0.12, 1.4).translate(0, 0.17, -1.6), box(2.2, 0.12, 1.4).translate(0, 0.17, 1.6)])
 const satelliteWing = box(3, 0.05, 9).translate(0, 0, 4.5)
 const satelliteSkin = new THREE.MeshStandardMaterial({ color: 0xb9bec4, roughness: 0.45, metalness: 0.6 })
-export const solar = new THREE.MeshStandardMaterial({ color: 0x24407e, roughness: 0.3, metalness: 0.55 })
+const solar = new THREE.MeshStandardMaterial({ color: 0x24407e, roughness: 0.3, metalness: 0.55 })
 
 /** A flat satellite. Its solar wings are folded away until they are scaled up along z. */
 export function buildSatellite() {

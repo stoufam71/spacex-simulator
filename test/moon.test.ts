@@ -113,7 +113,7 @@ test('braking: the engine off for 5 seconds still allows a landing', () => {
 test('touchdown: letting go stops the drift and comes down gently, only in assisted', () => {
   const near = (assisted: boolean) => {
     const s = fly(start('touchdown', assisted), (s) => s.engines === 0 && s.on)
-    Object.assign(s, { x: 0, vx: 8, vy: 0, tilt: 0, spin: 0, hold: 0, y: VEHICLES.hls.ref + 202, throttle: 0.2 })
+    Object.assign(s, { x: 0, vx: 8, vy: 0, tilt: 0, spin: 0, hold: 0, y: VEHICLES.hls.ref + VEHICLES.hls.target.y + 200, throttle: 0.2 })
     return hold(s, idle)
   }
   const s = near(true)
@@ -125,7 +125,7 @@ test('touchdown: letting go stops the drift and comes down gently, only in assis
 test('touchdown: only a gentle, upright, centred landing counts', () => {
   const land = (change: Partial<State>) => {
     const s = start('touchdown', false)
-    Object.assign(s, { x: 0, y: VEHICLES.hls.ref + 2.005, vx: 0, vy: -1, tilt: 0, spin: 0, on: false, power: 0, engines: 0, ...change })
+    Object.assign(s, { x: 0, y: VEHICLES.hls.ref + VEHICLES.hls.target.y + 0.005, vx: 0, vy: -1, tilt: 0, spin: 0, on: false, power: 0, engines: 0, ...change })
     return hold(s, idle, 5).result!
   }
   const { sink, drift, tilt, miss } = VEHICLES.hls.limits
