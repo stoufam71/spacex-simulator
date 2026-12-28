@@ -322,7 +322,12 @@ function frame(now: number) {
   document.body.classList.toggle('chasing', chasing())
   $('tap-view').hidden = !chasing() || !view.turned
   jump.hidden = !auto || !playing || !jump.firstChild
-  for (const b of jump.children) b.ariaCurrent = String(b.textContent === phaseName(state))
+  document.body.classList.toggle('piloted', auto && playing && !state.result)
+  for (const b of jump.children) {
+    const now = String(!jump.hidden && b.textContent === phaseName(state))
+    if (now === 'true' && b.ariaCurrent !== now) b.scrollIntoView({ block: 'nearest', inline: 'center' }) // phones show the phases in one row that scrolls
+    b.ariaCurrent = now
+  }
   if (looking) view.renderHangar(hangar, dt)
   else view.render(state, dt, passed, playing ? CAMERAS[camera] : 'Menu')
 }

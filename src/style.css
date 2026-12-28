@@ -204,12 +204,19 @@ h2 { font-size: 28px; line-height: 1.15; }
   .touch .top { gap: 10px; padding-inline: 12px; }
   .touch #phase, .touch #clock { margin: 0; font-size: 17px; white-space: nowrap; }
   .touch #phase { display: block; }
-  .touch #warp { margin: 0 0 0 6px; font-size: 13px; white-space: nowrap; }
+  .touch #flight { line-height: 1.15; }
+  .touch #clock { font-size: 15px; }
+  .touch #warp { display: block; margin: 0; font-size: 13px; white-space: nowrap; } /* a line of its own: a trip to the Moon has a long clock */
   .touch .keys { gap: 6px; }
   .touch #hud .keys button { padding: 0 9px; font-size: 14px; line-height: 1.2; }
   .touch #cue { top: calc(66px + env(safe-area-inset-top)); width: max-content; max-width: calc(100% - 24px); padding: 4px 14px; font-size: 17px; text-align: center; white-space: normal; }
   .touch #auto { top: calc(128px + env(safe-area-inset-top)); left: 12px; }
-  .touch #jump { top: calc(180px + env(safe-area-inset-top)); left: 12px; right: 12px; grid: auto / auto-flow max-content; overflow-x: auto; }
+  /* The autopilot needs no flying buttons or hints, so its own buttons take their place, clear of the rocket */
+  .touch.piloted #cue, .touch.piloted #pads > * { display: none; }
+  .touch.piloted #pads { height: 44px; }
+  .touch.piloted #auto, .touch.piloted #jump { inset: auto 12px max(10px, env(safe-area-inset-bottom)) auto; }
+  .touch.piloted #jump { left: 12px; right: 133px; grid: auto / auto-flow max-content; overflow-x: auto; scrollbar-width: none; }
+  .touch:not(.piloted) #jump { display: none; }
   .touch .bottom { grid-template-columns: 1fr; gap: 6px; padding: 8px 12px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(5, 10, 16, .7) 40%); border: 0; }
   .touch .bottom label, .touch .bottom small { color: var(--ink); font-size: 12px; line-height: 1.25; }
   .touch .dials, .touch .attitude { position: absolute; bottom: 100%; padding: 6px 8px; border-radius: 8px; background: var(--glass); } /* at the edges, clear of the rocket */
@@ -258,11 +265,12 @@ h2 { font-size: 28px; line-height: 1.15; }
   #hangar { inset: 0 0 0 auto; width: 330px; max-height: none; }
   #models { padding: 10px max(20px, env(safe-area-inset-right)) 10px 28px; gap: 8px; }
   #models fieldset { grid-template-columns: 1fr; }
-  #result { top: 50%; right: max(16px, env(safe-area-inset-right)); transform: translateY(-50%); width: 310px; max-height: calc(100% - 16px); overflow: auto; padding: 14px 18px; }
+  #result { top: 50%; right: max(16px, env(safe-area-inset-right)); transform: translateY(-50%); width: 340px; max-height: calc(100% - 16px); overflow: auto; padding: 14px 18px 0; }
   h2 { font-size: 22px; }
   #score { margin-top: 4px; font-size: 40px; }
   #lines { gap: 3px 12px; margin-top: 6px; }
   .row { margin-top: 12px; }
+  #result .row { position: sticky; bottom: 0; margin-top: 4px; padding: 8px 0 12px; background: #0b1016; } /* always in reach, however long the score is */
   .touch .top { padding-top: 8px; }
   .touch #phase, .touch #clock { font-size: 17px; }
   .touch #hud .keys button { min-height: 38px; padding: 0 12px; }
@@ -285,9 +293,15 @@ h2 { font-size: 28px; line-height: 1.15; }
   #pads .throttle button { width: 64px; height: 50px; font-size: 22px; }
   #pads button.go { width: 84px; height: 108px; font-size: 17px; }
   #pads #escape-key { right: max(10px, env(safe-area-inset-right)); width: 84px; height: 48px; font-size: 17px; }
-  .touch #auto { top: 48px; left: max(20px, env(safe-area-inset-left)); }
-  .touch #jump { top: 98px; left: max(20px, env(safe-area-inset-left)); grid-template-columns: repeat(4, auto); }
-  .touch #jump button { padding: 0 8px; font-size: 13px; }
+  .touch #auto { top: auto; bottom: max(8px, env(safe-area-inset-bottom)); left: max(20px, env(safe-area-inset-left)); }
+  .touch:has(#menu:not([hidden])) #auto { left: auto; right: max(24px, env(safe-area-inset-right)); } /* the menu's empty corner */
+  .touch #jump button { padding: 0 10px; font-size: 14px; }
+  .touch.piloted #cue, .touch.piloted #pads { display: none; }
+  .touch.piloted .bottom { min-height: 106px; padding-left: max(14px, env(safe-area-inset-left)); padding-right: calc(min(45vw, 380px) + 14px + max(10px, env(safe-area-inset-right))); }
+  .touch.piloted #auto, .touch.piloted #jump { inset: auto max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) auto; }
+  .touch.piloted #auto { margin-bottom: 48px; }
+  .touch.piloted #jump { width: min(45vw, 380px); grid: auto / auto-flow max-content; overflow-x: auto; scrollbar-width: none; }
+  .touch:not(.piloted) #jump { display: none; }
 }
 
 /* Small phones: the landing point gets a row of its own */

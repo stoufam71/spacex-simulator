@@ -111,7 +111,7 @@ The number of burning engines changes by itself. Near the end of a landing it dr
 <details>
 <summary>Easter egg (spoiler)</summary>
 
-Type `auto` at any time to let the autopilot fly. Type it again to take back control. On a tablet or phone, tap the flight title at the top left three times to turn it on, and tap **Autopilot on** to turn it off. While it is on, the phases are listed at the top left: one click on a phase takes you straight to it, forward or back. It lands on the tower in one steady burn, without hovering. If you had already started the landing burn, it finishes your landing the slower way.
+Type `auto` at any time to let the autopilot fly. Type it again to take back control. On a tablet or phone, tap the flight title at the top left three times to turn it on, and tap **Autopilot on** to turn it off. While it is on, the phases are listed at the top left, or on a phone in a row at the bottom, in place of the flying buttons: one click on a phase takes you straight to it, forward or back. It lands on the tower in one steady burn, without hovering. If you had already started the landing burn, it finishes your landing the slower way.
 
 </details>
 
