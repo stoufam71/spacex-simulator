@@ -81,14 +81,16 @@ const flown = () => canvasTexture(1024, 1024, (c) => {
   }
 })
 
+/** SPACEX: corners, across and down, each letter 1 by 1. */
+export const letters = [
+  [[1, 0, 0, 0, 0, 0.5, 1, 0.5, 1, 1, 0, 1]], [[0, 1, 0, 0, 1, 0, 1, 0.6, 0.2, 0.6]], [[0, 1, 0.55, 0, 1, 1]],
+  [[1, 0, 0, 0, 0, 1, 1, 1]], [[1, 0, 0, 0, 0, 1, 1, 1], [0.2, 0.5, 0.95, 0.5]], [[0, 0, 1, 1], [-0.08, 1, 0.4, 0.45, 1.15, -0.12]],
+]
+
 /** The blue lettering down the tank with the flag and F9 above it, 2.4 m wide, from the picture on SpaceX's Falcon 9 page. */
 const lettering = () => picture(2.4, 19, (c) => {
   c.strokeStyle = '#1f3d78'
   c.lineWidth = 0.2
-  const letters = [ // corners, across and down, each letter 1 by 1
-    [[1, 0, 0, 0, 0, 0.5, 1, 0.5, 1, 1, 0, 1]], [[0, 1, 0, 0, 1, 0, 1, 0.6, 0.2, 0.6]], [[0, 1, 0.55, 0, 1, 1]],
-    [[1, 0, 0, 0, 0, 1, 1, 1]], [[1, 0, 0, 0, 0, 1, 1, 1], [0.2, 0.5, 0.95, 0.5]], [[0, 0, 1, 1], [-0.08, 1, 0.4, 0.45, 1.15, -0.12]],
-  ]
   letters.forEach((lines, i) => {
     c.beginPath()
     for (const line of lines) for (let k = 0; k < line.length; k += 2) c[k ? 'lineTo' : 'moveTo'](0.58 + line[k] * 1.24, 8.9 + i * 1.62 + line[k + 1] * 0.88)
