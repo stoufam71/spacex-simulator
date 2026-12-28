@@ -30,6 +30,9 @@ const WALL: [number, number][] = [[1.86, BOTTOM], [1.955, 0.13], [1.97, 0.17], [
 const POD: [number, number][] = [[1.955, 0.42], [1.98, 0.81], [1.952, 1.2], [1.893, 1.59], [1.727, 2.06], [1.542, 2.53], [1.424, 2.805], [1.27, 3.14], [1.15, 3.4]]
 const seamAt = (angle: number) => SEAM + SLOPE * Math.sin(angle * deg)
 
+/** Height of the cut at `z`: the same slope as `seamAt`, for the wall under the cap. */
+const cutAt = (z: number) => SEAM + (z + 0.1) * (SLOPE / 1.07)
+
 /** Radius of an outline at a height. */
 function outline(points: [number, number][]) {
   const p = new THREE.CatmullRomCurve3(points.map(([r, y]) => new THREE.Vector3(r, y, 0))).getSpacedPoints(120)
@@ -270,7 +273,7 @@ const around = (angle: number, r: number, y: number) => new THREE.Vector3(Math.c
 /** Where the escape engines blow out: two in the hollow of each pod. */
 export const escapeNozzles = () => PODS.flatMap((a) => [-5, 5].map((off) => ({ at: around(a + off, 1.62, 1.3), way: around(a + off, 0.45, -1) })))
 /** The four thrusters under the nose cap that brake it out of orbit. */
-export const brakeNozzles = () => [45, 135, 225, 315].map((a) => ({ at: around(a, 0.88, SEAM + 0.88 * Math.sin(a * deg) * (SLOPE / 1.07) + 0.04).add(new THREE.Vector3(0, 0, -0.1)), way: around(a, 0.2, 1) }))
+export const brakeNozzles = () => [45, 135, 225, 315].map((a) => ({ at: around(a, 0.88, cutAt(0.88 * Math.sin(a * deg) - 0.1) + 0.04).add(new THREE.Vector3(0, 0, -0.1)), way: around(a, 0.2, 1) }))
 /** An opening in the hull: its rim, its middle, and the way out of it. Thrusters blow out at a slant, along the opening. */
 function opening(angle: number, up: number, o: Opening, cargo: boolean, slant: boolean, side = 1) {
   const cos = Math.cos(o.turn * deg), sin = Math.sin(o.turn * deg)
@@ -409,7 +412,15 @@ export function buildDragon(group: THREE.Object3D, y: number, cargo: boolean): (
   add(body, lathe([[0.001, -0.16], [0.8, -0.12], [1.4, -0.03], [1.75, 0.05], [1.87, BOTTOM]]), shield)
 
   // Thrusters and windows, set into the hull
-  const bores = CLUSTERS.flatMap((a) => (['pod', 'hatch', 'aft'] as const).map((port) => recess(thruster(a, port, cargo), 0.3, 0.4)))
+  const brakes = brakeNozzles().map(({ at, way }) => {
+    const rim = Array.from({ length: 48 }, (_, i) => new THREE.Vector3(at.x + 0.11 * Math.cos(i * 7.5 * deg), 0, at.z + 0.11 * Math.sin(i * 7.5 * deg)))
+    for (const p of [at, ...rim]) p.y = cutAt(p.z)
+    return { at, way: way.normalize(), rim }
+  })
+  const bores = [
+    ...CLUSTERS.flatMap((a) => (['pod', 'hatch', 'aft'] as const).map((port) => recess(thruster(a, port, cargo), 0.3, 0.4))),
+    ...brakes.map((b) => recess(b, 0.12, 0.85)),
+  ]
   add(body, mergeGeometries(bores.map((b) => b.wall)), new THREE.MeshStandardMaterial({ color: 0x6b7076, roughness: 0.34, metalness: 0.85, vertexColors: true, side: THREE.DoubleSide }))
   add(body, mergeGeometries(bores.map((b) => b.floor)), new THREE.MeshBasicMaterial({ color: 0x040506, side: THREE.DoubleSide }))
   if (!cargo) {
@@ -418,13 +429,31 @@ export function buildDragon(group: THREE.Object3D, y: number, cargo: boolean): (
     add(body, mergeGeometries(frames.map((w) => w.floor)), new THREE.MeshStandardMaterial({ color: 0x14181b, roughness: 0.12, metalness: 0.15, side: THREE.DoubleSide }))
   }
 
-  // Under the cap: the bulkhead with its four thrusters, and the docking ring with its three petals
-  add(body, lathe([[0.66, 0], [1.02, 0]]), white, 0, SEAM - 0.02, -0.1).rotation.x = -Math.atan(SLOPE / 1.07)
+  // Under the cap, from NASA's photos of the approach: a white wall with the four thrusters sunk in it, and the docking ring around the forward hatch
+  const flat = (points: THREE.Vector3[]) => points.map((p) => new THREE.Vector2(p.x, -p.z))
+  const wall = new THREE.Shape(flat(Array.from({ length: 96 }, (_, i) => around(i * 3.75, wallAt(seamAt(i * 3.75), i * 3.75) * 0.985, 0))))
+  wall.holes.push(new THREE.Path().absarc(0, 0, 0.7, 0, Math.PI * 2), ...brakes.map(({ rim }) => new THREE.Path(flat(rim))))
+  const front = new THREE.ShapeGeometry(wall, 48).rotateX(-Math.PI / 2)
+  const p = front.getAttribute('position')
+  for (let i = 0; i < p.count; i++) p.setY(i, cutAt(p.getZ(i)))
+  front.computeVertexNormals()
+  add(body, front, white)
   const DOCK = SEAM + 0.37 // the face that meets the station
-  add(body, lathe([[0.45, SEAM - 0.3], [0.62, SEAM - 0.3], [0.62, DOCK - 0.02], [0.74, DOCK], [0.74, SEAM - 0.3]]), metal)
-  add(body, new THREE.CircleGeometry(0.62, 40).rotateX(-Math.PI / 2), dark, 0, SEAM - 0.2)
-  add(body, mergeGeometries([30, 150, 270].map((a) => box(0.06, 0.34, 0.42).rotateZ(0.35).translate(0.6, DOCK + 0.12, 0).rotateY(-a * deg))), metal)
-  add(body, mergeGeometries(brakeNozzles().map(({ at }) => new THREE.CylinderGeometry(0.11, 0.07, 0.12, 20, 1, true).translate(at.x, at.y, at.z))), new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.6, side: THREE.DoubleSide }))
+  const FLOOR = SEAM - 0.05 // the hatch, at the bottom of the ring
+  const plain = new THREE.MeshStandardMaterial({ color: 0xa5a49b, roughness: 0.5, metalness: 0.3 })
+  const seal = new THREE.MeshStandardMaterial({ color: 0x8a2a1c, roughness: 0.6 })
+  add(body, lathe([[0.74, SEAM - 0.3], [0.74, DOCK - 0.02], [0.72, DOCK], [0.62, DOCK - 0.02], [0.62, FLOOR]]), metal)
+  add(body, new THREE.TorusGeometry(0.68, 0.012, 8, 72).rotateX(Math.PI / 2), seal, 0, DOCK)
+  add(body, new THREE.CircleGeometry(0.62, 48).rotateX(-Math.PI / 2), dark, 0, FLOOR)
+  add(body, lathe([[0.45, 0], [0.45, 0.05], [0.42, 0.07], [0.001, 0.07]]), plain, 0, FLOOR)
+  add(body, mergeGeometries([
+    ...Array.from({ length: 12 }, (_, i) => box(0.05, 0.1, 0.12).translate(0.745, DOCK - 0.1, 0).rotateY((i * 30 + 15) * deg)), // latches around the ring
+    tube(0.14, 0.02, 0.14, 32).translate(0, FLOOR + 0.075, 0), // the hatch's window, two rails and handle
+    ...[-1, 1].map((k) => box(0.05, 0.03, 0.42).translate(k * 0.29, FLOOR + 0.08, 0)), box(0.2, 0.04, 0.05).translate(0.06, FLOOR + 0.09, 0.26),
+  ]), dark)
+  add(body, mergeGeometries([90, 210, 330].map((a) => box(0.2, 0.12, 0.09).translate(0, FLOOR + 0.07, 0.54).rotateY((90 - a) * deg))), metal)
+  const petal = new THREE.Shape([[-0.27, 0], [0.27, 0], [0.1, 0.32], [-0.1, 0.32]].map(([x, y]) => new THREE.Vector2(x, y)))
+  add(body, mergeGeometries([30, 150, 270].map((a) => new THREE.ExtrudeGeometry(petal, { depth: 0.025, bevelEnabled: false }).rotateX(-0.8).translate(0, DOCK - 0.04, 0.58).rotateY((90 - a) * deg))), plain)
 
   // The cap swings open on the side away from the hatch
   const cap = new THREE.Group()
@@ -432,13 +461,18 @@ export function buildDragon(group: THREE.Object3D, y: number, cargo: boolean): (
   cap.position.copy(hinge)
   const inCap = (geometry: THREE.BufferGeometry) => geometry.translate(0, -hinge.y, -hinge.z)
   add(cap, inCap(nose()), capPaint)
-  add(cap, inCap(nose(0.96)), new THREE.MeshStandardMaterial({ color: 0xb9bdc2, roughness: 0.8, side: THREE.BackSide }))
+  add(cap, inCap(nose(0.96)), new THREE.MeshStandardMaterial({ color: 0xb9bdc2, roughness: 0.8, side: THREE.BackSide })).receiveShadow = false // the shadows are too coarse in here, they come out ragged
   const edge = new THREE.CatmullRomCurve3(Array.from({ length: 48 }, (_, i) => around(i * 7.5, wallAt(seamAt(i * 7.5), i * 7.5), seamAt(i * 7.5))), true)
   add(cap, inCap(new THREE.TubeGeometry(edge, 144, 0.007, 6, true)), dark)
-  add(body, new THREE.TubeGeometry(edge, 144, 0.02, 6, true).scale(0.96, 1, 0.96), new THREE.MeshStandardMaterial({ color: 0x8a2a1c, roughness: 0.6 })) // the red seal, seen once the cap is open
+  add(body, new THREE.TubeGeometry(edge, 144, 0.02, 6, true).scale(0.96, 1, 0.96), seal) // the red seal, seen once the cap is open
   const grip = new THREE.Vector3(0, 3.76, wallAt(3.76, HATCH) - 0.008)
   add(cap, inCap(box(0.2, 0.12, 0.03).rotateX(-0.55).translate(0, grip.y, grip.z)), metal)
   add(cap, inCap(box(0.13, 0.05, 0.034).rotateX(-0.55).translate(0, grip.y, grip.z)), new THREE.MeshStandardMaterial({ color: 0x5c6167, roughness: 0.5, metalness: 0.6 }))
+  const shelf = wallAt(4, 0) * 0.94 // inside the cap: a ring and a cover, above the docking ring when it is closed
+  add(cap, inCap(lathe([[0.5, 4.03], [0.5, 4], [shelf, 4]])), white).receiveShadow = false
+  add(cap, inCap(new THREE.CircleGeometry(0.5, 48).rotateX(Math.PI / 2).translate(0, 4.03, 0)), dark)
+  add(cap, inCap(mergeGeometries([-0.1, 0.1].map((x) => box(0.07, 0.86, 0.07).rotateX(0.42).translate(x, 3.5, -0.93)))), dark) // the hinge and its arm
+  add(body, mergeGeometries([box(0.36, 0.08, 0.26).rotateX(-0.21).translate(0, cutAt(-0.96) + 0.03, -0.96), tube(0.05, 0.36, 0.05, 16).rotateZ(Math.PI / 2).translate(0, hinge.y + 0.03, hinge.z + 0.06)]), dark)
   body.add(cap)
 
   // Trunk: solar cells on one half, white radiators on the other
