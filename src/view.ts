@@ -14,6 +14,7 @@ import { fromDepot, MOON_SPEED, onSmall, TANKER } from './moon.ts'
 import { LOW_SUN, moonShader } from './moonScene.ts'
 import { buildRocket, engineLayout, MOUTH, SLOT, turners, WIND_DOWN, type Rocket, type Top } from './rockets.ts'
 import { airAt, atMoon, baseX, baseY, dynamicPressure, fullThrust, ORBIT_SPEED, pastOrbit, returning, speed, upperBase, upperPower, type State } from './sim.ts'
+import { castShadows } from './shadows.ts'
 import { buildSite, type Site } from './sites.ts'
 import { noiseTexture, Sky, SUN } from './sky.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
@@ -93,7 +94,7 @@ export class View {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
 
-    this.sun.castShadow = true
+    castShadows(this.sun, this.camera)
     this.sun.shadow.mapSize.set(2048, 2048)
     this.sun.shadow.bias = -0.0004
     this.sun.shadow.normalBias = 0.15
@@ -554,9 +555,10 @@ export class View {
     this.camera.fov = fov
     this.camera.updateProjectionMatrix()
 
-    // The shadow map covers the rocket and what is around it.
+    // The shadow map covers the rocket and what is around it. Near another ship it covers the whole approach and stays put on that ship.
     const low = s.y < 900 && !(dragon && !s.escaped)
-    const cover = low ? 190 : length
+    const [dx, dy, reach] = dragon ? [-31, 18, 65] : [-9, 58, 80]
+    const cover = low ? 190 : s.depot ? reach : length
     const c = this.sun.shadow.camera
     if (c.right !== cover) {
       c.left = c.bottom = -cover
@@ -566,7 +568,9 @@ export class View {
       c.updateProjectionMatrix()
     }
     const texel = (cover * 2) / 2048
-    this.sun.target.position.set(Math.round(cx / texel) * texel, Math.round((low ? cy * 0.55 : cy) / texel) * texel, 0)
+    if (low) this.sun.target.position.set(Math.round(cx / texel) * texel, Math.round((cy * 0.55) / texel) * texel, 0)
+    else if (s.depot) this.sun.target.position.set(s.depot.x + dx, s.depot.y + dy, 0)
+    else this.sun.target.position.set(cx, cy, 0)
     this.sun.position.copy(this.sun.target.position).addScaledVector(sun, 1300)
   }
 

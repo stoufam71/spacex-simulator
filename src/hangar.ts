@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { startOf } from './guidance.ts'
 import { buildRocket, type Rocket, type Top } from './rockets.ts'
+import { castShadows } from './shadows.ts'
 import { onPad, type State } from './sim.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
 
@@ -36,7 +37,7 @@ export class Hangar {
     this.scene.background = backdrop()
     const sun = new THREE.DirectionalLight(0xfff0dc, 3)
     sun.position.set(90, 130, 110)
-    sun.castShadow = true
+    castShadows(sun, this.camera)
     sun.shadow.mapSize.set(2048, 2048)
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.1
