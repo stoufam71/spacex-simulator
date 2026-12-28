@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fly, startOf } from '../src/guidance.ts'
+import { LEG, legPose } from '../src/leg.ts'
 import { fromDepot, orbitOf } from '../src/moon.ts'
 import { DT, LEGS, step, timeWarp, type Input, type Leg, type State } from '../src/sim.ts'
 import { deg, VEHICLES } from '../src/vehicles.ts'
@@ -134,4 +135,16 @@ test('touchdown: only a gentle, upright, centred landing counts', () => {
   assert.equal(land({ vx: drift + 1 }).title, 'Tipped over')
   assert.equal(land({ tilt: tilt + 2 * deg }).title, 'Tipped over')
   assert.equal(land({ x: miss + 10 }).title, 'Missed the site')
+})
+
+test('the lander\'s legs fold with only the strut changing length', () => {
+  const folded = legPose(0), rail = LEG.rail
+  for (let open = 0; open <= 1.0001; open += 0.02) {
+    const { knee, slider, long, pin } = legPose(open)
+    assert.ok(slider > 0.58 && slider < 2.8, `the braces reach their rails at ${open}: ${slider}`) // the rails' ends
+    assert.ok(Math.abs(Math.hypot(knee.x - rail.x, knee.y - slider, rail.z) - LEG.brace) < 1e-9)
+    assert.ok(pin.x > 4.6 && knee.x > 4.6, 'nothing goes into the hull')
+    // The strut is two tubes: the folded length has to hold both, and standing they still overlap
+    assert.ok(long - LEG.knee < 2 * (folded.long - LEG.knee) - 0.5, `the strut reaches at ${open}: ${long}`)
+  }
 })

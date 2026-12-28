@@ -2,8 +2,9 @@
 import * as THREE from 'three'
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { LEG, legPose } from './leg.ts'
 import { add, addEngines, addNozzles, box, buildShip, dark, DROGUES, engineBay, engineLayout, lathe, MOUTH, SHIP_EXIT, shipHull, tube } from './rockets.ts'
-import { deg, VEHICLES } from './vehicles.ts'
+import { deg } from './vehicles.ts'
 
 const close = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } // for sheets that lie flush on the hull
 const paint = new THREE.MeshStandardMaterial({ color: 0xe6e7e6, roughness: 0.5, metalness: 0.02 })
@@ -12,14 +13,13 @@ const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.35, 1.1
 const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1.5, 2.4) })
 const cabin = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.08, 0.98, 0.8) })
 const rod = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.35, metalness: 0.6 })
-const strut = new THREE.MeshStandardMaterial({ color: 0x54575c, roughness: 0.5, metalness: 0.35 })
+const strut = new THREE.MeshStandardMaterial({ color: 0x9a9da1, roughness: 0.5, metalness: 0.35 })
 const black = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.6, metalness: 0.05 })
 const inside = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }) // walls of the openings, darker deeper in
 const bell = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.5, metalness: 0.7, side: THREE.DoubleSide })
 
 const BAND = { low: 30.85, high: 32.85 } // the black band with the landing engines
 const LIFT = 0 // degrees around the hull: the elevator. The cameras look from about 18, as in SpaceX's pictures
-const LEG = { out: 3.45, down: VEHICLES.hls.target.y, joint: 1.55 } // the feet stand this far outside and below the hull; the braces meet the leg this far above its tip
 const HATCH = { low: 34.1, high: 36.7, wide: 37, out: 3.7 } // the door is this many degrees wide and slides this far out
 const CAGE = { wide: 2.6, high: 2.2, deep: 3 } // the elevator
 const SMALL = Array.from({ length: 18 }, (_, i) => LIFT + 30 + Math.floor(i / 3) * 60 + ((i % 3) - 1) * 12) // degrees around the hull: landing engines in six groups of three
@@ -153,10 +153,10 @@ function makeSkins() {
       c.beginPath()
       c.moveTo(0, 8)
       c.lineTo(0, edge)
-      c.lineTo(m - low, edge)
+      c.arcTo(m - low, edge, m - high, 8 - top, 0.45)
       c.arcTo(m - high, 8 - top, m, 8 - top, 0.4)
       c.arcTo(m + high, 8 - top, m + low, edge, 0.4)
-      c.lineTo(m + low, edge)
+      c.arcTo(m + low, edge, wide, edge, 0.45)
       c.lineTo(wide, edge)
       c.lineTo(wide, 8)
       c.fill()
@@ -210,10 +210,6 @@ function makeSkins() {
     beam: new THREE.MeshBasicMaterial({ map: beam, color: 0xfff6e6, transparent: true, opacity: 0.55, depthWrite: false, ...close }),
   }
 }
-
-/** Round parts end to end along y: radius at the start and end, then where each starts and ends. */
-const turned = (parts: [r0: number, r1: number, y0: number, y1: number][], segments = 28) =>
-  mergeGeometries(parts.map(([r0, r1, y0, y1]) => tube(r0, y1 - y0, r1, segments).translate(0, (y0 + y1) / 2, 0)))
 
 /** A square bar between two points. */
 function bar(a: [number, number, number], b: [number, number, number], thick = 0.06) {
@@ -334,41 +330,61 @@ export function buildLander(group: THREE.Group, r: number, L: number): (open: nu
   addEngines(group, 'raptor', layout.slice(0, 3), L + SHIP_EXIT)
   addEngines(group, 'raptorVacuum', layout.slice(3), L + 0.05)
 
+  const folded = legPose(0).long
+  const across = (radius: number, wide: number, x: number, y: number) => tube(radius, wide, radius, 18).rotateX(Math.PI / 2).translate(x, y, 0) // a pin
+  const half = (x: number) => 1 - (0.4 * x) / LEG.long // the plate narrows toward the toe
   const legs = [0, 1, 2, 3].map((k) => {
     const leg = new THREE.Group()
     leg.position.y = L
     leg.rotation.y = (LIFT + 45 + k * 90 - 90) * deg // its own +x points out
     group.add(leg)
-    add(leg, new ConvexGeometry([-1, 1].flatMap((z) => [ // the cover over the hinge
-      new THREE.Vector3(r - 0.1, 7.55, z * 0.07), new THREE.Vector3(r + 0.03, 7.5, z * 0.07), new THREE.Vector3(r + 0.7, 6.85, z * 0.2), new THREE.Vector3(r - 0.1, 6.5, z * 0.42),
-    ])), strut)
-    const upper = add(leg, turned([[0.12, 0.23, -0.5, -0.46], [0.23, 0.23, -0.46, -0.14], [0.25, 0.25, -0.14, 0.5]]), strut)
-    const lower = add(leg, mergeGeometries([ // from the collar to the pointed end that stands on the foot
-      turned([[0.25, 0.25, -2, -1.75], [0.33, 0.33, -1.75, -1.42], [0.33, 0.27, -1.42, -1.25], [0.27, 0.27, -1.25, -0.42], [0.27, 0.07, -0.42, 0]]),
-      ...[-1, 1].map((z) => box(0.26, 0.3, 0.3).translate(0, -LEG.joint, z * 0.36)),
+    const { hinge, top, pin, rail, long } = LEG
+    add(leg, mergeGeometries([-1, 1].flatMap((z) => [
+      box(0.6, 0.34, 0.2).translate(hinge.x - 0.25, hinge.y, z * 0.55), box(0.42, 0.5, 0.08).translate(top.x - 0.1, top.y, z * 0.21), // brackets of the hinge and of the strut
+      ...[0.54, 3].map((y) => box(0.24, 0.12, 0.2).translate(rail.x - 0.06, y, z * rail.z)),
+    ])), dark)
+    add(leg, mergeGeometries([across(0.06, 0.56, top.x, top.y), ...[-1, 1].map((z) => tube(0.05, 2.7).translate(rail.x, 1.7, z * rail.z))]), strut)
+
+    const plate = new THREE.Group()
+    plate.position.copy(hinge)
+    leg.add(plate)
+    const outline = new THREE.Shape([[0, -half(0)], [long, -half(long)], [long, half(long)], [0, half(0)]].map(([x, z]) => new THREE.Vector2(x, z)))
+    const foot = new THREE.Shape([[1.75, -1.14], [2.25, -LEG.down - hinge.y], [2.8, -LEG.down - hinge.y], [2.88, -1.6], [2.5, -1.44]].map(([x, y]) => new THREE.Vector2(x, y).rotateAround(new THREE.Vector2(), -LEG.open))) // flat on the ground when the leg stands
+    const lean = Math.atan(0.4 / long)
+    add(plate, mergeGeometries([
+      new THREE.ExtrudeGeometry(outline, { depth: 0.12, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, -0.06, 0),
+      new THREE.ExtrudeGeometry(foot, { depth: 1.2, bevelEnabled: false }).translate(0, 0, -0.6),
+      ...[-1, 1].flatMap((z) => [
+        box(long - 0.4, 0.2, 0.07).rotateY(z * lean).translate(long / 2 + 0.2, 0.1, z * (half(long / 2 + 0.2) - 0.035)), // stiff edges
+        box(0.36, 0.32, 0.07).translate(pin.x, 0.18, z * 0.2),
+      ]),
+    ].map((g) => (g.index ? g.toNonIndexed() : g))), dark)
+    add(plate, mergeGeometries([across(0.12, 2.04, 0, 0), across(0.06, 0.54, pin.x, pin.y)]), strut)
+
+    const piston = add(leg, mergeGeometries([ // stands on the plate's pin, with the knee's collar around it
+      tube(0.085, folded - 0.2).translate(0, (folded - 0.2) / 2, 0), across(0.15, 0.3, 0, 0), tube(0.14, 0.34).translate(0, LEG.knee, 0), across(0.07, 0.5, 0, LEG.knee),
     ]), strut)
-    const braces = [-1, 1].map((side) => ({
-      side, bar: add(leg, turned([[0.07, 0.07, -0.5, -0.44], [0.16, 0.16, -0.44, 0.04], [0.14, 0.14, 0.04, 0.44], [0.08, 0.08, 0.44, 0.5]]), strut),
-    }))
-    const foot = add(leg, turned([[0.84, 1, 0, 0.1], [1, 1, 0.1, 0.13], [0.16, 0.1, 0.13, 0.24]], 48), strut)
-    return { upper, lower, braces, foot }
+    const sleeve = folded - LEG.knee - 0.25
+    const cylinder = add(leg, mergeGeometries([tube(0.13, sleeve).translate(0, -sleeve / 2, 0), tube(0.155, 0.14).translate(0, 0.07 - sleeve, 0), across(0.15, 0.3, 0, 0)]), strut)
+    const braces = [-1, 1].map((z) => ({ z, bar: add(leg, tube(0.07, 1, 0.07, 14), strut), slider: add(leg, mergeGeometries([box(0.17, 0.36, 0.2), new THREE.SphereGeometry(0.12, 16, 12)]), strut) }))
+    return { plate, piston, cylinder, braces }
   })
   const { east, west, up, down } = pushers(r)
   addNozzles(group, [...east, ...west, ...up, ...down].map(({ at }) => ({ at, way: new THREE.Vector3(at.x, 0, 0) })), MOUTH.hls, L)
 
   return (open, landed) => {
     elevator(landed)
-    const top = new THREE.Vector3(r + 0.42, 6.65, 0)
-    const tip = new THREE.Vector3(r + 0.36 + open * (LEG.out - 0.36), 1.25 - open * (1.25 + LEG.down - 0.2), 0)
-    const way = tip.clone().sub(top).normalize()
-    for (const leg of legs) {
-      stretch(leg.upper, top, tip.clone().addScaledVector(way, -1.9))
-      leg.lower.position.copy(tip)
-      leg.lower.quaternion.copy(leg.upper.quaternion)
-      const joint = tip.clone().addScaledVector(way, -LEG.joint)
-      for (const { side, bar } of leg.braces) stretch(bar, new THREE.Vector3(Math.cos(31 * deg) * r, 0.35, side * Math.sin(31 * deg) * r), joint.clone().setZ(side * 0.4))
-      leg.foot.rotation.z = (open - 1) * (Math.PI / 2) // folded flat against the leg until it opens
-      leg.foot.position.copy(tip).add(new THREE.Vector3((1 - open) * 0.25, -0.2 * open, 0))
+    const { swing, pin, knee, way, slider } = legPose(open)
+    for (const { plate, piston, cylinder, braces } of legs) {
+      plate.rotation.z = swing
+      piston.position.copy(pin)
+      cylinder.position.copy(LEG.top)
+      piston.quaternion.copy(way)
+      cylinder.quaternion.copy(way)
+      for (const brace of braces) {
+        brace.slider.position.set(LEG.rail.x, slider, brace.z * LEG.rail.z)
+        stretch(brace.bar, brace.slider.position, knee)
+      }
     }
   }
 }
