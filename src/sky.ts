@@ -1,5 +1,6 @@
 // One full-screen shader draws the air, the curved Earth, ocean, coast and clouds, so it holds up from the pad to space.
 import * as THREE from 'three'
+import { landShader, loadLand, PLACES, type Place } from './land.ts'
 import { COAST_X } from './vehicles.ts'
 
 export const SUN = new THREE.Vector3(-0.62, 0.46, 0.66).normalize()
@@ -52,7 +53,7 @@ uniform vec3 uCam, uRight, uUp, uForward, uSun;
 uniform float uTime, uGolden;
 uniform sampler2D uNoise;
 varying vec2 vNdc;
-
+${landShader}
 const float R = 6371000.0;
 const float TOP = 90000.0;
 const float CLOUDS = 2600.0;
@@ -113,15 +114,35 @@ vec3 ground(vec2 p, vec3 dir, float dist) {
   float sea = p.x - coast;
 
   vec3 land = mix(vec3(0.045, 0.07, 0.022), vec3(0.17, 0.15, 0.085), smoothstep(0.35, 0.7, mid.r));
-  land *= (0.5 + 0.9 * small.b) * (0.62 + 0.5 * fine.r + 0.28 * grit.g);
+  float detail = (0.5 + 0.9 * small.b) * (0.62 + 0.5 * fine.r + 0.28 * grit.g);
+  land *= detail;
   land = mix(land, vec3(0.05, 0.075, 0.025), 0.6 * smoothstep(0.52, 0.68, fine.g * 0.6 + small.r * 0.4));
   land = mix(land, vec3(0.30, 0.27, 0.20) * (0.75 + 0.5 * small.r), 0.75 * smoothstep(420.0, 60.0, away + (mid.b - 0.5) * 300.0));
-  float road = smoothstep(7.0, 5.0, abs(p.y - 95.0)) * step(p.x, 260.0) * step(-9000.0, p.x);
-  land = mix(land, vec3(0.09), road * smoothstep(9000.0, 2000.0, dist));
   land = mix(land, vec3(0.52, 0.45, 0.33), smoothstep(-75.0, -25.0, sea));
 
   float lagoon = smoothstep(0.43, 0.40, big.g + (mid.b - 0.5) * 0.12) * smoothstep(1800.0, 4500.0, away);
   float water = max(smoothstep(-4.0, 4.0, sea), lagoon);
+
+  float cover = 0.0;
+  vec4 real = vec4(0.0);
+  if (uPhoto > 0.0) {
+    real = photo(p, gX, gY, cover);
+    if (cover > 0.0) real /= cover;
+    cover *= uPhoto;
+    // Around the game's own pads and the road between them: level ground, with sand close in
+    float ragged = (mid.b - 0.5) * 90.0 + (small.r - 0.5) * 50.0;
+    float pads = min(length(max(abs(p) - vec2(150.0, 110.0), 0.0)), length(p - uSpot.xy) - uSpot.z);
+    float verge = max(abs(p.y - 95.0) - 6.0, max(p.x - 260.0, uSpot.x - p.x));
+    vec3 grass = vec3(0.075, 0.095, 0.04), sand = vec3(0.30, 0.27, 0.20);
+    float dry = max(smoothstep(170.0, 120.0, pads + ragged), smoothstep(26.0, 14.0, verge + ragged * 0.15));
+    float wet = smoothstep(0.85, 0.65, real.a) * (1.0 - dry);
+    vec3 shown = mix(real.rgb * 1.25, grass, dry * smoothstep(0.98, 0.8, real.a));
+    shown = mix(shown, sand, 0.75 * smoothstep(95.0, 25.0, pads + ragged));
+    land = mix(land, shown * mix(1.0, detail, 0.75), cover);
+    water = mix(water, wet, cover);
+  }
+  float road = smoothstep(7.0, 5.0, abs(p.y - 95.0)) * step(p.x, 260.0) * step(mix(-9000.0, uSpot.x, uPhoto), p.x);
+  land = mix(land, vec3(0.09), road * smoothstep(9000.0, 2000.0, dist));
   float cloudShade = 1.0 - 0.6 * cloudAt(p + uSun.xz / uSun.y * CLOUDS);
   vec3 sunlight = vec3(1.0, 0.93, 0.82) * cloudShade;
   vec3 color = land * (sunlight * uSun.y * 1.7 + vec3(0.26, 0.34, 0.45));
@@ -135,13 +156,14 @@ vec3 ground(vec2 p, vec3 dir, float dist) {
     float facing = max(dot(-dir, n), 0.02);
     float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
     float shallow = exp(-max(sea, 0.0) / 520.0) * (1.0 - lagoon);
-    vec3 body = mix(vec3(0.006, 0.032, 0.058), vec3(0.03, 0.17, 0.17), shallow) * (0.35 + 0.65 * cloudShade);
+    vec3 body = mix(vec3(0.006, 0.032, 0.058), vec3(0.03, 0.17, 0.17), shallow);
+    body = mix(body, real.rgb, cover) * (0.35 + 0.65 * cloudShade);
     vec3 sky = mix(vec3(0.42, 0.55, 0.70), vec3(0.13, 0.27, 0.52), clamp(reflect(dir, n).y, 0.0, 1.0));
     vec3 sheen = mix(body, sky, fresnel * 0.75);
     float glint = max(dot(reflect(dir, n), uSun), 0.0);
     sheen += vec3(1.0, 0.85, 0.62) * (pow(glint, 220.0) * 5.0 + pow(glint, 18.0) * 0.10) * cloudShade;
     float surf = sin(sea * 0.09 + uTime * 0.7 + small.r * 6.0);
-    sheen += 0.5 * smoothstep(0.55, 1.0, surf + small.g * 0.5) * smoothstep(75.0, 5.0, sea) * step(0.0, sea);
+    sheen += 0.5 * smoothstep(0.55, 1.0, surf + small.g * 0.5) * smoothstep(75.0, 5.0, sea) * step(0.0, sea) * (1.0 - cover);
     color = mix(color, sheen, water);
   }
   return color;
@@ -237,7 +259,13 @@ export class Sky {
     uTime: { value: 0 },
     uGolden: { value: 1.5 },
     uNoise: { value: null as THREE.Texture | null },
+    uLand: { value: [] as THREE.Texture[] },
+    uPhoto: { value: 0 }, // 1 once the real land is loaded
+    uShore: { value: 0 },
+    uSpot: { value: new THREE.Vector3() },
   }
+  private place: Place | null = null
+  private lands: Partial<Record<Place, THREE.Texture[]>> = {}
 
   constructor(noise: THREE.Texture, shader = fragmentShader, sun = SUN) {
     this.uniforms.uSun.value = sun
@@ -254,6 +282,26 @@ export class Sky {
     )
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = -1000
+  }
+
+  /** Shows the real land around a launch site. It is painted until the photos have loaded. */
+  show(place: Place) {
+    if (place === this.place) return
+    if (this.place) this.lands[this.place]?.forEach((t) => t.dispose()) // frees graphics memory; it uploads again when needed
+    this.place = place
+    const u = this.uniforms
+    const ready = (land: THREE.Texture[]) => {
+      this.lands[place] = land
+      if (this.place !== place) return
+      u.uLand.value = land
+      u.uShore.value = PLACES[place].shore
+      u.uSpot.value.copy(PLACES[place].spot)
+      u.uPhoto.value = 1
+    }
+    u.uPhoto.value = 0
+    const land = this.lands[place]
+    if (land) ready(land)
+    else loadLand(place).then(ready, () => {}) // the painted land stays if it fails
   }
 
   /** lift: metres the sky is seen from above the camera. */

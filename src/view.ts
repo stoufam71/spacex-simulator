@@ -340,6 +340,7 @@ export class View {
     this.aim(s, m.rocket, dt, mode, power, sun)
     m.site.hide(this.camera.position.y, s.y)
     this.sky.mesh.visible = !moon
+    if (!moon) this.sky.show(s.id === 'falcon' || s.id === 'upper' || s.id === 'dragon' ? 'cape' : 'texas')
     this.moonSky.mesh.visible = moon
     ;(moon ? this.moonSky : this.sky).update(this.camera, this.time, 3e6 * leaving(s) ** 2) // the Earth drops away during the Moon burn
     this.camera.updateMatrixWorld()
