@@ -1,6 +1,6 @@
 // Exhaust, smoke, fire and debris.
 import * as THREE from 'three'
-import { buildSatellite, SLOT } from './rockets.ts'
+import { buildSatellite, SLOT, type Place } from './rockets.ts'
 import { inOrbit, type State } from './sim.ts'
 import { VEHICLES } from './vehicles.ts'
 
@@ -81,71 +81,93 @@ export class Plume {
   }
 }
 
-/** White gas from the small thrusters that turn the rocket. Attach to the hull. */
-export class Jets {
+/** Gas from the small thrusters. Their valves are only ever open or shut, so a gentle push comes out as short bursts.
+ * In air the gas is a narrow stream that the wind bends back, in a vacuum it spreads out wide and thin. */
+export class Gas {
   readonly group = new THREE.Group()
-  private sides: { turns: number; material: THREE.ShaderMaterial }[] = []
-  private push = 0 // smoothed, so only one side shows at a time
+  private material: THREE.ShaderMaterial
+  private open = false
+  private head = 0 // how far the gas has come out, and how far the end of the burst has followed it: 1 is the whole length
+  private tail = GONE
+  private length: number
 
-  /** rows: height of each thruster row, and 1 if it sits above the centre of mass or -1 below. */
-  constructor(noise: THREE.Texture, radius: number, length: number, rows: [y: number, end: number][]) {
-    const cone = new THREE.CylinderGeometry(1, 0.1, 1, 24, 12, true).translate(0, 0.5, 0).rotateZ(-Math.PI / 2)
-    for (const turns of [1, -1]) {
-      const material = new THREE.ShaderMaterial({
-        uniforms: { uNoise: { value: noise }, uTime: { value: 0 }, uPower: { value: 0 } },
-        vertexShader: /* glsl */ `
-          varying vec3 vN, vV;
-          varying vec2 vUv;
-          void main() {
-            vUv = uv;
-            vec4 mv = modelViewMatrix * vec4(position, 1.0);
-            vN = normalMatrix * normal;
-            vV = -mv.xyz;
-            gl_Position = projectionMatrix * mv;
-          }`,
-        fragmentShader: /* glsl */ `
-          uniform sampler2D uNoise;
-          uniform float uTime, uPower;
-          varying vec3 vN, vV;
-          varying vec2 vUv;
-          void main() {
-            float n = texture2D(uNoise, vec2(vUv.x, vUv.y * 0.6 - uTime * 3.0)).r;
-            float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
-            float a = edge * pow(max(1.0 - vUv.y, 0.0), 1.4) * (0.5 + n) * uPower;
-            gl_FragColor = vec4(vec3(0.95, 0.98, 1.05), min(a, 0.95));
-          }`,
-        transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      })
-      this.sides.push({ turns, material })
-      for (const [y, end] of rows) for (const splay of [-0.4, 0.4]) {
-        const angle = (turns * end > 0 ? Math.PI : 0) + splay // gas leaves on the side the hull is pushed away from
-        const jet = new THREE.Mesh(cone, material)
-        jet.position.set(Math.cos(angle) * radius, y, -Math.sin(angle) * radius)
-        jet.rotation.y = angle
-        jet.scale.set(length, length * 0.22, length * 0.22)
-        jet.renderOrder = 12
-        this.group.add(jet)
-      }
+  constructor(noise: THREE.Texture, places: Place[], length: number, mouth: number, strength: number) {
+    this.length = length
+    this.material = new THREE.ShaderMaterial({
+      uniforms: {
+        uNoise: { value: noise }, uTime: { value: 0 }, uHead: { value: 0 }, uTail: { value: 0 }, uThin: { value: 0 }, uWind: { value: new THREE.Vector3() },
+        uLength: { value: length }, uMouth: { value: mouth }, uStrength: { value: strength },
+      },
+      vertexShader: /* glsl */ `
+        uniform float uLength, uMouth, uThin;
+        uniform vec3 uWind;
+        varying vec3 vN, vV;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          float t = position.y, wide = mix(0.13, 0.6, uThin);
+          float r = uMouth + wide * uLength * pow(t, mix(1.0, 0.8, uThin));
+          vec4 mv = modelViewMatrix * vec4(position.x * r, t * uLength, position.z * r, 1.0);
+          mv.xyz += mat3(viewMatrix) * uWind * t * t;
+          vN = normalMatrix * vec3(position.x, -wide, position.z);
+          vV = -mv.xyz;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uNoise;
+        uniform float uTime, uHead, uTail, uThin, uStrength;
+        varying vec3 vN, vV;
+        varying vec2 vUv;
+        void main() {
+          float t = vUv.y;
+          float n = texture2D(uNoise, vec2(vUv.x, t * 0.6 - uTime * 3.0)).r;
+          float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
+          float burst = (1.0 - smoothstep(uHead - 0.25, uHead, t)) * smoothstep(uTail - 0.3, uTail, t);
+          float a = edge * pow(max(1.0 - t, 0.0), mix(1.4, 2.6, uThin)) * mix(0.5 + n, 0.8 + 0.4 * n, uThin) * burst * uStrength;
+          gl_FragColor = vec4(vec3(0.95, 0.98, 1.05), min(a, 0.95));
+        }`,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    })
+    const cone = new THREE.CylinderGeometry(1, 1, 1, 24, 14, true).translate(0, 0.5, 0)
+    const up = new THREE.Vector3(0, 1, 0)
+    for (const { at, way } of places) {
+      const jet = new THREE.Mesh(cone, this.material)
+      jet.position.copy(at)
+      jet.quaternion.setFromUnitVectors(up, way.clone().normalize())
+      jet.frustumCulled = false // the shader makes it far bigger than the cone it starts from
+      jet.renderOrder = 12
+      this.group.add(jet)
     }
   }
 
-  update(time: number, dt: number, firing: number) {
-    this.push += ((Math.abs(firing) > 0.06 ? Math.sign(firing) * 0.4 + firing * 0.6 : 0) - this.push) * (1 - Math.exp(-dt / 0.1))
-    for (const { turns, material } of this.sides) {
-      material.uniforms.uPower.value = Math.max(0, this.push * turns)
-      material.uniforms.uTime.value = time % 100
+  /** `effort`: how hard it pushes, 0 to 1. `air`: density, kg/m³. `wind`: the way the air sweeps past, up to 1 long. */
+  update(time: number, dt: number, effort: number, air = 0, wind?: THREE.Vector3) {
+    const wanted = effort > 0.06 && (effort > 0.85 || (time * 2) % 1 < Math.max(0.25, effort)) // two bursts a second, longer for a harder push
+    if (!wanted) this.open = false
+    else if (!this.open && this.tail >= GONE) {
+      this.open = true
+      this.head = this.tail = 0
     }
-    this.group.visible = Math.abs(this.push) > 0.01
+    this.head = Math.min(GONE, this.head + dt / 0.07)
+    if (!this.open) this.tail = Math.min(GONE, this.tail + dt / 0.16)
+    this.group.visible = this.tail < GONE
+    const u = this.material.uniforms
+    u.uTime.value = time % 100
+    u.uHead.value = this.head
+    u.uTail.value = this.tail
+    u.uThin.value = 1 - Math.min(1, air / 1.225) ** 0.35
+    if (wind) u.uWind.value.copy(wind).multiplyScalar(this.length)
   }
 }
+const GONE = 1.3
 
-/** Small engines and thrusters at fixed places on the hull, all fired together. */
+/** Small engines at fixed places on the hull, all fired together. */
 export class Nozzles {
   readonly group = new THREE.Group()
   private material: THREE.ShaderMaterial
   private power = 0
 
-  constructor(noise: THREE.Texture, places: { at: THREE.Vector3; way: THREE.Vector3 }[], length: number, color: THREE.Color, mouth = 0.25) {
+  constructor(noise: THREE.Texture, places: Place[], length: number, color: THREE.Color) {
     this.material = new THREE.ShaderMaterial({
       uniforms: { uNoise: { value: noise }, uTime: { value: 0 }, uPower: { value: 0 }, uColor: { value: color } },
       vertexShader: /* glsl */ `
@@ -171,7 +193,7 @@ export class Nozzles {
         }`,
       blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     })
-    const cone = new THREE.CylinderGeometry(length * 0.2, mouth, length, 18, 8, true).translate(0, length / 2, 0)
+    const cone = new THREE.CylinderGeometry(length * 0.2, 0.25, length, 18, 8, true).translate(0, length / 2, 0)
     const up = new THREE.Vector3(0, 1, 0)
     for (const { at, way } of places) {
       const jet = new THREE.Mesh(cone, this.material)

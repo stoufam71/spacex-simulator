@@ -4,16 +4,16 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { Debris, Jets, Nozzles, Plasma, Plume, Satellites, Smoke, Wake } from './effects.ts'
-import { brakeNozzles, buildStation, drift, escapeNozzles, turning } from './capsule.ts'
+import { Debris, Gas, Nozzles, Plasma, Plume, Satellites, Smoke, Wake } from './effects.ts'
+import { brakeNozzles, buildStation, drift, escapeNozzles } from './capsule.ts'
 import { ON_TOP } from './dragon.ts'
 import type { Hangar } from './hangar.ts'
 import { $ } from './hud.ts'
 import { buildStruts, buildTanker, pushers, smallNozzles } from './lander.ts'
 import { fromDepot, MOON_SPEED, onSmall, TANKER } from './moon.ts'
 import { LOW_SUN, moonShader } from './moonScene.ts'
-import { buildRocket, engineLayout, SLOT, WIND_DOWN, type Rocket, type Top } from './rockets.ts'
-import { airAt, atMoon, baseX, baseY, fullThrust, ORBIT_SPEED, pastOrbit, returning, speed, upperBase, upperPower, type State } from './sim.ts'
+import { buildRocket, engineLayout, MOUTH, SLOT, turners, WIND_DOWN, type Rocket, type Top } from './rockets.ts'
+import { airAt, atMoon, baseX, baseY, dynamicPressure, fullThrust, ORBIT_SPEED, pastOrbit, returning, speed, upperBase, upperPower, type State } from './sim.ts'
 import { buildSite, type Site } from './sites.ts'
 import { noiseTexture, Sky, SUN } from './sky.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
@@ -48,6 +48,7 @@ export class View {
   private pass = new RenderPass(this.scene, this.camera)
   private bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.07, 0.1, 1.3) // small and tight, so the flame doesn't wash over the hull
   private noise = noiseTexture()
+  private wind = new THREE.Vector3()
   private sky = new Sky(this.noise)
   private moonSky = new Sky(this.noise, moonShader, LOW_SUN)
   private sun = new THREE.DirectionalLight(SUNLIGHT, 3.4)
@@ -58,10 +59,10 @@ export class View {
   private satellites = new Satellites()
   private tanker: { ship: THREE.Group; struts: ReturnType<typeof buildStruts> } | null = null
   private small = new Nozzles(this.noise, smallNozzles(VEHICLES.hls.radius), 9, new THREE.Color(2.2, 1.5, 1.9))
-  private thrusters = Object.entries(pushers(VEHICLES.hls.radius)).map(([way, places]) => ({ way, jets: new Nozzles(this.noise, places, 7, new THREE.Color(0.75, 0.8, 0.9)) }))
+  private thrusters = Object.entries(pushers(VEHICLES.hls.radius)).map(([way, places]) => ({ way, jets: new Gas(this.noise, places, 9, MOUTH.hls, 0.9) }))
   private station: THREE.Group | null = null
   private phase: State['phase'] = 'pad'
-  private models = new Map<ModelId, { rocket: Rocket; site: Site; plume: Plume; upperPlume: Plume; jets: Jets; plasma: Plasma; wake: Wake; capsule?: { escape: Nozzles; brake: Nozzles; drift: { way: string; jets: Nozzles }[]; turn: Nozzles[] } }>()
+  private models = new Map<ModelId, { rocket: Rocket; site: Site; plume: Plume; upperPlume: Plume; turn: Gas[]; plasma: Plasma; wake: Wake; capsule?: { escape: Nozzles; brake: Gas; drift: { way: string; jets: Gas }[] } }>()
   private flash = 0
   private shake = 0
   private time = 0
@@ -191,11 +192,12 @@ export class View {
       rocket.upper.add(upperPlume.group)
       const v = VEHICLES[id]
       const ship = id === 'ship' || id === 'hls'
-      const jets = new Jets(this.noise, v.radius, id === 'upper' ? 7 : falcon ? 11 : 20, id === 'dragon' ? [] : id === 'upper' ? [[11, 1]] : ship ? [[40, 1], [4, -1]] : [[v.length - (falcon ? 6.5 : 5), 1]])
+      const mouth = MOUTH[id], [reach, strength] = id === 'dragon' ? [3, 0.6] : id === 'upper' ? [7, 1] : id === 'hls' ? [9, 0.9] : falcon ? [10, 1.2] : ship ? [14, 1] : [24, 1.2] // Dragon's burn clean, so they are fainter
+      const turn = turners(id).map((places) => new Gas(this.noise, places, reach, mouth, strength))
       const plasma = new Plasma(this.noise, v.radius)
       const wake = new Wake(this.noise, v.radius, rocket.finTips)
-      rocket.booster.add(jets.group, plasma.mesh, wake.group)
-      m = { rocket, site: buildSite(id === 'ship' ? 'starship' : id), plume, upperPlume, jets, plasma, wake }
+      rocket.booster.add(...turn.map((t) => t.group), plasma.mesh, wake.group)
+      m = { rocket, site: buildSite(id === 'ship' ? 'starship' : id), plume, upperPlume, turn, plasma, wake }
       this.models.set(name, m)
       this.scene.add(rocket.booster, rocket.upper, m.site.group)
       if (id === 'hls') {
@@ -206,13 +208,11 @@ export class View {
         this.scene.add(this.tanker.ship)
       }
       if (id === 'dragon') {
-        const gas = new THREE.Color(0.75, 0.8, 0.9)
         const capsule = m.capsule = {
-          escape: new Nozzles(this.noise, escapeNozzles(), 9, new THREE.Color(5, 2.6, 1)), brake: new Nozzles(this.noise, brakeNozzles(), 5, new THREE.Color(1.6, 1.3, 1.2)),
-          drift: Object.entries(drift()).map(([way, places]) => ({ way, jets: new Nozzles(this.noise, places, 2.4, gas, 0.07) })),
-          turn: turning().map((places) => new Nozzles(this.noise, places, 2.4, gas, 0.07)),
+          escape: new Nozzles(this.noise, escapeNozzles(), 9, new THREE.Color(5, 2.6, 1)), brake: new Gas(this.noise, brakeNozzles(), 5, 0.09, 0.7),
+          drift: Object.entries(drift()).map(([way, places]) => ({ way, jets: new Gas(this.noise, places, reach, mouth, strength) })),
         }
-        rocket.booster.add(capsule.escape.group, capsule.brake.group, ...capsule.drift.map((d) => d.jets.group), ...capsule.turn.map((t) => t.group))
+        rocket.booster.add(capsule.escape.group, capsule.brake.group, ...capsule.drift.map((d) => d.jets.group))
         if (!this.station) this.scene.add((this.station = buildStation()))
       }
     }
@@ -280,11 +280,12 @@ export class View {
     if (moving) this.upperBurn += (upperPower(s) - this.upperBurn) * (1 - Math.exp(-dt * 5))
     const nozzle = m.rocket.upperNozzle.r
     m.upperPlume.update(this.time, this.upperBurn, nozzle, 16 + 25 * nozzle, s.upper?.y ?? s.y)
-    m.jets.update(this.time, moving ? dt : 0, s.result ? 0 : s.rcs)
+    const wind = this.wind.set(-s.vx, -s.vy, 0).multiplyScalar(Math.min(1, dynamicPressure(s) / 1_500) / Math.max(1, speed(s)))
+    m.turn.forEach((jets, i) => jets.update(this.time, moving ? dt : 0, s.result ? 0 : Math.max(0, i ? -s.rcs : s.rcs), airAt(s), wind))
     if (this.tanker) {
       this.small.update(this.time, dt, onSmall(s) ? power : 0)
       const firing: Record<string, number> = s.phase === 'refuel' && !s.result ? { up: s.pushX, down: -s.pushX, west: s.pushY, east: -s.pushY } : {} // it lies level, so its nose is `up`
-      for (const { way, jets } of this.thrusters) jets.update(this.time, dt, Math.min(1, Math.max(0, firing[way] ?? 0) * 4))
+      for (const { way, jets } of this.thrusters) jets.update(this.time, dt, Math.max(0, firing[way] ?? 0) * 2) // short bursts, even at full push
       const tanker = s.id === 'hls' ? s.depot : null
       this.tanker.ship.visible = tanker !== null
       if (tanker) this.tanker.ship.position.set(tanker.x - VEHICLES.hls.ref, tanker.y, 0)
@@ -294,8 +295,7 @@ export class View {
       m.capsule.escape.update(this.time, dt, s.phase === 'escape' ? power : 0)
       m.capsule.brake.update(this.time, dt, s.phase === 'retro' ? power : 0)
       const firing: Record<string, number> = s.phase === 'docking' && !s.result ? { east: s.pushX, west: -s.pushX, up: s.pushY, down: -s.pushY } : {}
-      m.capsule.turn.forEach((jets, i) => jets.update(this.time, dt, s.result ? 0 : Math.max(0, i ? -s.rcs : s.rcs)))
-      for (const { way, jets } of m.capsule.drift) jets.update(this.time, dt, Math.min(1, Math.max(0, firing[way] ?? 0) * 4))
+      for (const { way, jets } of m.capsule.drift) jets.update(this.time, dt, Math.max(0, firing[way] ?? 0) * 2)
       this.station!.visible = s.depot !== null
       if (s.depot) this.station!.position.set(s.depot.x, s.depot.y, 0)
       m.site.group.position.x = s.x // the sea is everywhere

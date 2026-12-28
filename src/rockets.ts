@@ -1,11 +1,11 @@
 // Rocket models, built from code. A model's origin is the bottom of the booster, +y points to the nose.
 import * as THREE from 'three'
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
-import { buildDragon, buildDragonRocket, buildStage } from './capsule.ts'
+import { buildDragon, buildDragonRocket, buildStage, turning } from './capsule.ts'
 import { ON_TOP } from './dragon.ts'
-import { buildLander } from './lander.ts'
+import { buildLander, flag, picture, pushers } from './lander.ts'
 import { inOrbit, upperBase, upperPower, type State } from './sim.ts'
-import { VEHICLES, type VehicleId } from './vehicles.ts'
+import { deg, VEHICLES, type VehicleId } from './vehicles.ts'
 
 /** Engine positions in metres, ordered so the first n are the ones lit when n engines burn. */
 export function engineLayout(id: VehicleId): [number, number][] {
@@ -71,18 +71,42 @@ const flown = () => canvasTexture(1024, 1024, (c) => {
   c.fillStyle = 'rgba(40,38,36,.7)'
   for (const y of [32.3, 25.5, 18.4]) c.fillRect(0, at(y), 1024, 3)
   c.fillStyle = 'rgba(214,210,202,.86)'
-  c.strokeStyle = 'rgba(34,31,29,.75)'
-  c.lineWidth = 9
   for (const middle of [128, 384, 640, 896]) {
     c.beginPath()
     c.moveTo(middle - 104, 1030)
-    c.lineTo(middle - 20, at(10.9))
-    c.quadraticCurveTo(middle, at(11.9), middle + 20, at(10.9))
+    c.lineTo(middle - 34, at(10.8))
+    c.quadraticCurveTo(middle, at(11.7), middle + 34, at(10.8))
     c.lineTo(middle + 104, 1030)
     c.fill()
-    c.stroke()
   }
 })
+
+/** The blue lettering down the tank with the flag and F9 above it, 2.4 m wide, from the picture on SpaceX's Falcon 9 page. */
+const lettering = () => picture(2.4, 19, (c) => {
+  c.strokeStyle = '#1f3d78'
+  c.lineWidth = 0.2
+  const letters = [ // corners, across and down, each letter 1 by 1
+    [[1, 0, 0, 0, 0, 0.5, 1, 0.5, 1, 1, 0, 1]], [[0, 1, 0, 0, 1, 0, 1, 0.6, 0.2, 0.6]], [[0, 1, 0.55, 0, 1, 1]],
+    [[1, 0, 0, 0, 0, 1, 1, 1]], [[1, 0, 0, 0, 0, 1, 1, 1], [0.2, 0.5, 0.95, 0.5]], [[0, 0, 1, 1], [-0.08, 1, 0.4, 0.45, 1.15, -0.12]],
+  ]
+  letters.forEach((lines, i) => {
+    c.beginPath()
+    for (const line of lines) for (let k = 0; k < line.length; k += 2) c[k ? 'lineTo' : 'moveTo'](0.58 + line[k] * 1.24, 8.9 + i * 1.62 + line[k + 1] * 0.88)
+    c.stroke()
+  })
+  flag(c, 0.3, 1.9, 1.9)
+  c.strokeStyle = '#26282b' // F9
+  c.lineWidth = 0.09
+  c.beginPath()
+  c.moveTo(1.05, 1.6); c.lineTo(1.05, 1.05); c.lineTo(1.4, 1.05); c.moveTo(1.05, 1.3); c.lineTo(1.32, 1.3)
+  c.moveTo(1.88, 1.2); c.arc(1.7, 1.2, 0.17, 0, Math.PI * 2); c.quadraticCurveTo(1.9, 1.5, 1.6, 1.6)
+  c.stroke()
+  c.fillStyle = '#c8202f' // the falcon's wings
+  c.beginPath()
+  c.moveTo(0.35, 0.05); c.quadraticCurveTo(0.6, 0.7, 1.15, 0.95); c.quadraticCurveTo(1.05, 0.7, 0.35, 0.05)
+  c.moveTo(0.75, 0.42); c.quadraticCurveTo(1.2, 0.75, 1.9, 0.72); c.lineTo(2.1, 0.9); c.quadraticCurveTo(1.9, 0.5, 0.75, 0.42)
+  c.fill()
+}, 100)
 
 const steel = (rings: number) => {
   const paint = (rough: boolean) => canvasTexture(1024, 2048, (c) => {
@@ -146,7 +170,7 @@ const bellSkin = (throat: string, middle: string, lip: string, channels: number,
 })
 
 const ENGINES = {
-  merlin: { r: 0.46, h: 1.35, throat: 0.3, skin: bellSkin('#8a6a50', '#6a5f58', '#3a3431', 128, 0.42) },
+  merlin: { r: 0.46, h: 1.35, throat: 0.3, skin: bellSkin('#a8988a', '#b2b0ad', '#7d7873', 128, 0.32) },
   merlinVacuum: { r: 1.35, h: 3, throat: 0.13, skin: bellSkin('#8d7a68', '#59534f', '#48423e', 64, 0.5) },
   raptor: { r: 0.65, h: 1.6, throat: 0.24, skin: bellSkin('#b08a62', '#a9a6a2', '#6b6460', 128, 0.32) },
   raptorVacuum: { r: 1.12, h: 2.6, throat: 0.14, skin: bellSkin('#b08a62', '#9c9a97', '#69635f', 128, 0.36) },
@@ -174,8 +198,8 @@ function engineShape(kind: keyof typeof ENGINES) {
 
   if (kind === 'merlin') {
     metalParts.push(hoop(wall(0.6) + 0.005, 0.014, h * 0.4))
-    darkParts.push(spin([[r * 0.93, 0.36], [r * 1.02, 0.46], [r * 1.02, 0.6]])) // heat blanket where the bell enters the base
-    metalParts.push(pipe(0.055, [0.36, 0.75, 0.36], [0.37, 0.5, 0.37], [0.38, 0.27, 0.38])) // turbine exhaust, in the corner between bells
+    darkParts.push(spin([[r * 0.84, 0.8], [r * 0.95, 0.9], [r * 0.95, 1.05]])) // heat blanket where the bell enters the base
+    metalParts.push(pipe(0.055, [0.36, 1.15, 0.36], [0.37, 0.5, 0.37], [0.38, 0.27, 0.38])) // turbine exhaust, in the corner between bells
   } else if (kind === 'merlinVacuum') {
     metalParts.push(hoop(wall(0.7) + 0.005, 0.025, h * 0.3), hoop(wall(0.12) + 0.05, 0.09, h * 0.88))
   } else {
@@ -280,9 +304,10 @@ function falconFin() {
 }
 const HEAVY_FIN: Outline = [[-0.6, 0], [0.6, 0], [1.75, 1.15], [1.75, 3.1], [0.95, 3.9], [-0.95, 3.9], [-1.75, 3.1], [-1.75, 1.15]]
 
-// Falcon's landing leg, in metres from its hinges: an A-frame with a narrow foot and two arms that meet the next legs at the base.
-// `axis` is how far the line through both hinges is from the rocket's centre, `arch` the height of the opening between the arms.
-const LEG = { length: 9.7, open: 1.98, axis: 1.435, arch: 4.3, wide: 1.36, deep: 0.58, strutTop: 5.5, strutEnd: 8.2, strutOut: 0.27, stages: 5, stage: 2.7 }
+// Falcon's landing leg, in metres from its hinges, measured on SpaceX's pictures of it folded and open: a tapered shell with a round foot and a low arch between its two arms.
+// `hinge` is the height of the hinges, `axis` how far the line through both is from the rocket's centre, `arch` the height of the opening between the arms.
+// `panel` is where the sunken panel above the arch comes to a point; from there up the leg is at its deepest.
+const LEG = { hinge: 1.55, length: 9.7, open: 2.023, axis: 1.435, arch: 1.9, panel: 3.9, wide: 1.36, deep: 0.68, strutTop: 5.1, strutEnd: 8.2, strutOut: 0.27, stages: 4, stage: 3 }
 
 /** Where the sole is, y metres up the leg. The cut lies flat on the pad when the leg is open. */
 const soleAt = (r: number, y: number) => r + 0.3 - LEG.axis + (y - 9.25) / Math.tan(LEG.open)
@@ -292,23 +317,24 @@ function legShell(r: number) {
   const { smoothstep, lerp } = THREE.MathUtils
   const rows = 60, inside = 8
   const halves = [1, -1].map((side) => {
-    const points: number[] = [], colors: number[] = [], index: number[] = []
-    const ring = 4 + inside
+    const points: number[] = [], index: number[] = []
+    const ring = 6 + inside
     for (let j = 0; j <= rows + 1; j++) {
-      const y = (Math.min(j, rows) / rows) * LEG.length
-      const edge = lerp(LEG.wide, 0.42, Math.min(1, y / 8.6)) - 0.16 * Math.max(0, y - 8.8)
-      const gap = Math.max(0, 1 - y / LEG.arch) ** 0.7 * (LEG.wide - 0.2)
-      const face = edge * lerp(0.86, 0.55, Math.min(1, y / LEG.arch))
+      const y = LEG.length * (0.5 - 0.5 * Math.cos((Math.min(j, rows) / rows) * Math.PI)) // closest together at the arch and the round foot
+      const tip = Math.max(0, (y - LEG.length) / 0.42 + 1)
+      const edge = lerp(LEG.wide, 0.42, Math.min(1, y / 9.28)) * Math.sqrt(Math.max(0.01, 1 - tip * tip))
+      const gap = Math.sqrt(Math.max(0, 1 - (y / LEG.arch) ** 2)) * (LEG.wide - 0.2)
+      const face = edge * lerp(0.88, 0.6, Math.min(1, y / LEG.panel))
+      const sunk = Math.max(gap, Math.min(face - 0.06, (edge * (LEG.panel - y)) / 1.9)) // half the panel's width
       const hull = (z: number) => Math.sqrt((r + 0.02) ** 2 - z * z) - LEG.axis
-      const front = r + lerp(-0.06, LEG.deep, Math.min(1, y / 5) ** 0.8) - LEG.axis, rim = hull(edge) + 0.2
+      const front = r + lerp(0.05, LEG.deep, Math.min(1, y / 4.4)) - LEG.axis, rim = hull(edge) + 0.2
       const outer = (z: number) => Math.min(z < face ? front : lerp(front, rim, (z - face) / (edge - face)), soleAt(r, y))
-      const hollow = smoothstep(y, 3.4, 4.4) * (1 - smoothstep(y, 8.45, 8.7))
+      const hollow = smoothstep(y, 2.3, 3) * (1 - smoothstep(y, 8.45, 8.7))
       const back = (z: number) => lerp(hull(z), Math.max(hull(z), outer(z) - 0.08), hollow)
-      const zs = [gap, Math.max(gap, face), edge, edge]
+      const zs = [gap, sunk, Math.max(gap, Math.min(face, sunk + 0.06)), Math.max(gap, face), edge, edge], dip = 0.12 * Math.max(0, Math.min(1, (LEG.panel - y) * 2))
       for (let i = 0; i < ring; i++) {
-        const z = i < 4 ? zs[i] : lerp(edge - 0.07 * hollow, gap, (i - 4) / (inside - 1))
-        points.push(i === 3 ? hull(z) : i < 3 && j <= rows ? outer(z) : back(z), y, side * z) // the extra last row closes the tip
-        colors.push(...(i < 4 ? [0.02, 0.022, 0.025] : [0.62, 0.62, 0.6])) // black outside, white inside
+        const z = i < 6 ? zs[i] : lerp(edge - 0.07 * hollow, gap, (i - 6) / (inside - 1))
+        points.push(i === 5 ? hull(z) : i < 5 && j <= rows ? outer(z) - (i < 2 ? dip : 0) : back(z), y, side * z) // the extra last row closes the tip
         if (j > rows) continue
         const a = j * ring + i, b = j * ring + ((i + 1) % ring)
         if (side > 0) index.push(a, a + ring, b, b, a + ring, b + ring)
@@ -317,7 +343,6 @@ function legShell(r: number) {
     }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
-    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
     g.setIndex(index)
     return g
   })
@@ -514,6 +539,7 @@ export function buildShip(group: THREE.Group, r: number, L: number): Ship {
   for (let a = -52; a <= 52; a += 4) for (const y of [32.8, 6]) if (Math.abs(Math.abs(a) - 15) > 4) black.push(lee(box(0.05, 0.9, 0.12), a, y)) // vents
   add(group, mergeGeometries(shiny), plain, 0, L)
   add(group, mergeGeometries(black), dark, 0, L)
+  addNozzles(group, turners('ship').flat(), MOUTH.ship, L)
   return { flaps, door, load }
 }
 const foreSteel = new THREE.MeshStandardMaterial({ color: 0xb2b6bb, roughness: 0.45, metalness: 0.9, side: THREE.DoubleSide })
@@ -522,6 +548,43 @@ const FIN_TURN = 0.45 // radians, the furthest a grid fin turns
 
 /** What flies on top of the stack instead of the usual ship or fairing. */
 export type Top = 'moon' | 'crew' | 'cargo'
+
+/** A small thruster: where it sits on the hull, and the way its gas goes. */
+export interface Place { at: THREE.Vector3; way: THREE.Vector3 }
+
+const POD = 39.3 // Falcon's two thruster boxes, on the tank just under the grid fins
+
+/** Radius of a thruster's nozzle, m. The models and the gas share it. */
+export const MOUTH: Record<VehicleId, number> = { falcon: 0.13, upper: 0.09, starship: 0.45, ship: 0.3, hls: 0.25, dragon: 0.07 }
+
+/** Draws the nozzles: openings level with the hull, each in a thin metal ring. `L` is how high the rocket stands on the one below. */
+export function addNozzles(group: THREE.Object3D, places: Place[], m: number, L = 0) {
+  const aim = (part: THREE.BufferGeometry, { at, way }: Place) =>
+    part.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize())).translate(at.x, at.y, at.z)
+  add(group, mergeGeometries(places.map((p) => aim(lathe([[m * 1.12, -m * 0.2], [m * 1.12, m * 0.04], [m, m * 0.07], [m * 0.95, 0]]), p))), metal, 0, L)
+  add(group, mergeGeometries(places.map((p) => aim(tube(m, m * 0.1, m, 24), p))), dark, 0, L)
+}
+
+/** The thrusters that turn a rocket clockwise, and those that turn it back. */
+export function turners(id: VehicleId): Place[][] {
+  if (id === 'dragon') return turning()
+  const { radius: r, length: L } = VEHICLES[id]
+  if (id === 'hls') {
+    const { east, west } = pushers(r)
+    return [[east[1], west[0]], [west[1], east[0]]] // one at the top and one at the foot, on opposite sides
+  }
+  const spot = (x: number, y: number, z: number, wx: number, wz: number) => ({ at: new THREE.Vector3(x, y, z), way: new THREE.Vector3(wx, 0, wz) })
+  // Starship: the round ports seen on the steel side of ship 39, four under the payload bay and two low on the tank. The top ones turn it one way, the low ones the other.
+  if (id === 'ship') return [[31.3, 31, 44], [9, 44]].map(([y, ...angles]) => angles.flatMap((a) => [-a, a]).map((a) => {
+    const x = -Math.cos(a * deg), z = Math.sin(a * deg)
+    return spot(x * r, y, z * r, x, z)
+  }))
+  // Super Heavy: big vents at the top, a quarter turn apart. Two of the four point along the way it turns.
+  if (id === 'starship') return [-1, 1].map((k) => [spot(k * r, L - 4.5, 0, k, 0)])
+  // Falcon: a box on the front and one on the back, each with a nozzle to the left and one to the right.
+  // The upper stage has them at its engine end, below its centre of mass, so they blow the other way.
+  return [-1, 1].map((k) => [-1, 1].map((side) => id === 'upper' ? spot(-k * 0.23, 2.7, side * 1.45, -k, 0) : spot(side * 0.25 + k * 0.42, POD, side * (r + 0.2), k * 0.97, side * 0.24)))
+}
 
 export function buildRocket(id: VehicleId, load?: Top): Rocket {
   if (id === 'upper' || id === 'dragon') return buildDragonRocket(id, load === 'cargo')
@@ -595,49 +658,58 @@ export function buildRocket(id: VehicleId, load?: Top): Rocket {
   if (small) {
     const hull = new THREE.MeshStandardMaterial({ map: flown(), roughness: 0.5, metalness: 0.05 })
     add(booster, new THREE.CylinderGeometry(r, r, F9.joint - F9.skirt, 64, 1, true), hull, 0, (F9.joint + F9.skirt) / 2)
+    const marks = new THREE.MeshStandardMaterial({ map: lettering(), transparent: true, opacity: 0.92, roughness: 0.5, depthWrite: false })
+    for (const angle of [Math.PI / 2, -Math.PI / 2]) add(booster, new THREE.CylinderGeometry(r + 0.012, r + 0.012, 19, 12, 1, true, angle - 1.2 / r, 2.4 / r), marks, 0, 29.4).castShadow = false
     // Open interstage: the upper engine sits inside it, over the dome of the tank
     add(booster, lathe([[r + 0.03, F9.joint], [r + 0.03, L], [r - 0.08, L], [r - 0.08, F9.joint]]), dark)
     add(booster, lathe(nose(r - 0.08, F9.joint, 1)), metal)
-    add(booster, lathe([[r + 0.12, 0.55], [r + 0.04, 1.4], [r + 0.02, F9.skirt]]), dark)
+    add(booster, lathe([[r + 0.12, 1], [r + 0.04, 1.8], [r + 0.02, F9.skirt]]), dark)
     // Raceway with its wider covers, and the three pushers that part the stages
-    const covers = [[0.45, 40, 0], [0.62, 4.6, 0, 39.3], [0.5, 1.8, 0.45, 38.4], [0.55, 2, 0.35, 16.4], [0.65, 1.6, 0, 12.6]]
+    const covers = [[0.45, 40, 0], [0.62, 4.6, 0, 39.3], [0.55, 2, 0.35, 16.4], [0.65, 1.6, 0, 12.6], [0.6, 1.5, 0, 8.6]]
       .map(([w, h, x, y = 21.8]) => box(w, h, w > 0.5 ? 0.5 : 0.44).translate(x, y, r - 0.02))
     const pushers = (y: number, tall: number) => [0, 1, 2].map((i) => new THREE.SphereGeometry(1, 12, 8).scale(0.28, tall, 0.2).translate(0, y, r).rotateY((i * Math.PI * 2) / 3))
     add(booster, mergeGeometries([...covers, ...pushers(L - 1, 0.95)]), dark)
+    // The thruster boxes, beside the raceway: four slanted sides and a flat face, as in SpaceX's pictures
+    const cover = new THREE.CylinderGeometry(0.49, Math.SQRT1_2, 0.62, 4, 1).toNonIndexed().rotateY(Math.PI / 4).scale(1.05, 1, 1.7).rotateX(Math.PI / 2).translate(0.25, POD, r + 0.11)
+    cover.computeVertexNormals()
+    add(booster, mergeGeometries([cover, cover.clone().rotateY(Math.PI)]), dark)
+    addNozzles(booster, [...turners(id).flat(), ...[-1, 1].flatMap((side) => [ // each box also has one that points out and one that points down
+      { at: new THREE.Vector3(side * 0.25, POD, side * (r + 0.42)), way: new THREE.Vector3(0, 0, side) }, { at: new THREE.Vector3(side * 0.25, POD - 0.68, side * (r + 0.2)), way: new THREE.Vector3(0, -0.94, side * 0.34) },
+    ])], MOUTH.falcon)
     // Base heat shield: a plate with an opening and a bay for each engine
     const plate = new THREE.Shape().absarc(0, 0, r + 0.12, 0, Math.PI * 2)
     plate.holes.push(...layout.map(([x, z]) => new THREE.Path().absarc(x, -z, 0.43, 0, Math.PI * 2)))
-    add(booster, new THREE.ShapeGeometry(plate, 32).rotateX(-Math.PI / 2), shield, 0, 0.55)
+    add(booster, new THREE.ShapeGeometry(plate, 32).rotateX(-Math.PI / 2), shield, 0, 1)
     const base: THREE.BufferGeometry[] = [new THREE.TorusGeometry(r - 0.02, 0.05, 8, 64).rotateX(Math.PI / 2), new THREE.TorusGeometry(0.64, 0.025, 8, 48).rotateX(Math.PI / 2)]
     for (let i = 0; i < 8; i++) base.push(box(r - 0.68, 0.09, 0.035).translate((r + 0.64) / 2, 0, 0).rotateY(((i + 0.5) / 8) * Math.PI * 2))
-    add(booster, mergeGeometries(base), metal, 0, 0.53)
+    add(booster, mergeGeometries(base), metal, 0, 0.98)
     const leg = new THREE.MeshStandardMaterial({ color: 0x27292c, roughness: 0.5, metalness: 0.2 })
-    const legSkin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 })
     const shell = legShell(r), strutX = r - LEG.axis + LEG.strutOut
     // On the leg: the stud under the sole, and the pin that holds the strut
     const fittings = mergeGeometries([
       new THREE.SphereGeometry(0.16, 16, 8).scale(0.4, 1, 1).rotateZ(LEG.open - Math.PI / 2).translate(soleAt(r, 9.25) - 0.02, 9.25, 0),
       tube(0.13, 0.5, 0.13, 12).rotateX(Math.PI / 2).translate(strutX, LEG.strutEnd, 0),
+      ...[-1, 1].map((side) => new THREE.TorusGeometry(0.11, 0.02, 6, 20).rotateY(Math.PI / 2).translate(r + LEG.deep - LEG.axis, 4.8, side * 0.42)), // jacking points
     ])
     const stages = Array.from({ length: LEG.stages }, (_, k) => {
-      const w = 0.14 + k * 0.025
-      return mergeGeometries([tube(w, LEG.stage, w, 14).translate(0, LEG.stage / 2, 0), tube(w + 0.025, 0.14, w + 0.025, 14).translate(0, 0.07, 0)]) // with its collar
+      const w = 0.21 - k * 0.028
+      return mergeGeometries([tube(w, LEG.stage, w, 14).translate(0, LEG.stage / 2, 0), tube(w + 0.015, 0.12, w + 0.015, 14).translate(0, LEG.stage - 0.06, 0)]) // with its collar
     })
     const fixed: THREE.BufferGeometry[] = [] // stays on the hull when the legs open
     for (let i = 0; i < 4; i++) {
       const angle = (i * Math.PI) / 2 + Math.PI / 4
-      const pivot = mount(angle, 1.2, LEG.axis)
+      const pivot = mount(angle, LEG.hinge, LEG.axis)
       const hinge = new THREE.Group()
-      add(hinge, shell, legSkin)
+      add(hinge, shell, leg)
       add(hinge, fittings, dark)
       pivot.add(hinge)
       fixed.push(...[
-        ...[-1, 1].map((side) => tube(0.13, 0.34, 0.13, 12).rotateX(Math.PI / 2).translate(LEG.axis + 0.05, 1.2, side * (LEG.wide - 0.12))), // hinge pins
-        box(0.4, 0.55, 0.5).translate(r + 0.08, 1.2 + LEG.strutTop, 0), // strut mount
-        new THREE.CylinderGeometry(0.06, 0.4, 1, 4, 1).rotateY(Math.PI / 4).scale(0.5, 1, 1).translate(r, LEG.length + 1.72, 0), // pointed cap above the folded foot
+        ...[-1, 1].map((side) => tube(0.13, 0.34, 0.13, 12).rotateX(Math.PI / 2).translate(LEG.axis + 0.05, LEG.hinge, side * (LEG.wide - 0.12))), // hinge pins
+        box(0.36, 0.3, 0.3).translate(r + 0.04, LEG.hinge + LEG.strutTop, 0), // strut mount
+        new THREE.SphereGeometry(1, 20, 12).scale(0.13, 0.55, 0.6).translate(r, LEG.hinge + 1.3, 0), // blister over the hinges
       ].map((g) => g.rotateY(-angle)))
 
-      // Telescoping strut: thin at the hull, each stage slides out into a thicker one
+      // Telescoping strut: thickest at the hull, each stage slides out of the one above
       const strut = new THREE.Group()
       strut.position.set(strutX, LEG.strutTop, 0)
       for (const stage of stages) add(strut, stage, leg)
@@ -685,6 +757,8 @@ export function buildRocket(id: VehicleId, load?: Top): Rocket {
     })
     add(booster, mergeGeometries(collars), dark)
     add(booster, lathe(nose(r - 0.1, top, 1.5)), metal)
+    const vents = turners(id).flat()
+    addNozzles(booster, [...vents, ...vents.map(({ at, way }) => ({ at: new THREE.Vector3(at.z, at.y, at.x), way: new THREE.Vector3(way.z, 0, way.x) }))], MOUTH.starship)
     // Truss: 20 brackets on the tank, a pair of struts from each to the ring above
     const ringAt = (degrees: number, y: number) => new THREE.Vector3(Math.cos(turned(degrees)) * (r - 0.15), y, Math.sin(turned(degrees)) * (r - 0.15))
     const struts = Array.from({ length: 20 }, (_, i) => i * 18).flatMap((a) => [-1, 1].map((side) => {

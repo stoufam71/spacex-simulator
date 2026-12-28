@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { add, addEngines, box, buildShip, dark, DROGUES, engineBay, engineLayout, lathe, SHIP_EXIT, shipHull, tube } from './rockets.ts'
+import { add, addEngines, addNozzles, box, buildShip, dark, DROGUES, engineBay, engineLayout, lathe, MOUTH, SHIP_EXIT, shipHull, tube } from './rockets.ts'
 import { deg, VEHICLES } from './vehicles.ts'
 
 const close = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } // for sheets that lie flush on the hull
@@ -36,8 +36,8 @@ export const smallNozzles = (r: number) => SMALL.map((angle) => {
 /** The thrusters that push the ship east, west, up and down: gas leaves the other way. */
 export const pushers = (r: number) => {
   const spot = (x: number, y: number, z: number, wx: number, wy: number) => ({ at: new THREE.Vector3(x, y, z), way: new THREE.Vector3(wx, wy, 0) })
-  const side = (k: number) => [spot(k * r, 7, 0, k, 0), spot(k * r, 36, 0, k, 0)]
-  const along = (y: number, k: number) => [-1, 1].map((x) => spot(x * (r + 0.2), y, 0, x * 0.15, k))
+  const side = (k: number) => [spot(k * r, 10.2, 0, k, 0), spot(k * r, 36, 0, k, 0)]
+  const along = (y: number, k: number) => [-1, 1].map((x) => spot(x * r, y, 0, x * 0.5, k * 0.87)) // flat in the hull, so the gas leaves at a slant
   return { east: side(-1), west: side(1), up: along(9, -1), down: along(30, 1) }
 }
 
@@ -118,7 +118,17 @@ const outline = (low: number, high: number, angle: number, wide: number) => [
 ]
 
 /** A picture for a sheet, drawn in metres from its top left corner. */
-function picture(wide: number, high: number, draw: (c: CanvasRenderingContext2D) => void, detail = 150) {
+export function flag(c: CanvasRenderingContext2D, x: number, y: number, wide: number) {
+  const stripe = wide * 0.0418
+  c.fillStyle = '#f4f4f4'
+  c.fillRect(x, y, wide, stripe * 13)
+  c.fillStyle = '#b3242f'
+  for (let i = 0; i < 7; i++) c.fillRect(x, y + i * 2 * stripe, wide, stripe)
+  c.fillStyle = '#27365f'
+  c.fillRect(x, y, wide * 0.41, stripe * 7)
+}
+
+export function picture(wide: number, high: number, draw: (c: CanvasRenderingContext2D) => void, detail = 150) {
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(wide * detail)
   canvas.height = Math.round(high * detail)
@@ -161,12 +171,7 @@ function makeSkins() {
     c.lineWidth = 0.04
     c.strokeRect(0.02, 0.02, 2.86, 2.56)
     // The flag
-    c.fillStyle = '#f4f4f4'
-    c.fillRect(1.1, 1.45, 0.7, 0.38)
-    c.fillStyle = '#b3242f'
-    for (let i = 0; i < 7; i++) c.fillRect(1.1, 1.45 + i * 0.0585, 0.7, 0.029)
-    c.fillStyle = '#27365f'
-    c.fillRect(1.1, 1.45, 0.29, 0.205)
+    flag(c, 1.1, 1.45, 0.7)
     // NASA's lettering
     c.translate(0.32, 0.55)
     c.scale(0.62, 0.62)
@@ -348,6 +353,9 @@ export function buildLander(group: THREE.Group, r: number, L: number): (open: nu
     const foot = add(leg, turned([[0.84, 1, 0, 0.1], [1, 1, 0.1, 0.13], [0.16, 0.1, 0.13, 0.24]], 48), strut)
     return { upper, lower, braces, foot }
   })
+  const { east, west, up, down } = pushers(r)
+  addNozzles(group, [...east, ...west, ...up, ...down].map(({ at }) => ({ at, way: new THREE.Vector3(at.x, 0, 0) })), MOUTH.hls, L)
+
   return (open, landed) => {
     elevator(landed)
     const top = new THREE.Vector3(r + 0.42, 6.65, 0)

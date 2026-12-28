@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { ON_TOP } from './dragon.ts'
-import { add, addEngines, box, dark, engineLayout, lathe, metal, tube, WIND_DOWN, type Rocket } from './rockets.ts'
+import { add, addEngines, addNozzles, box, dark, engineLayout, lathe, metal, MOUTH, tube, turners, WIND_DOWN, type Rocket } from './rockets.ts'
 import type { State } from './sim.ts'
 import { deg, VEHICLES } from './vehicles.ts'
 
@@ -564,6 +564,8 @@ export function buildStage(group: THREE.Object3D, y: number, crew: boolean) {
   const tank = ON_TOP - TRUNK - 3
   add(group, lathe([[1.75, 3.3], [1.83, 3]]), dark, 0, y)
   add(group, tube(1.83, tank), white, 0, y + 3 + tank / 2)
+  add(group, mergeGeometries([-1, 1].map((side) => box(0.46, 0.6, 0.5).translate(0, 2.7, side * 1.45))), dark, 0, y) // the boxes that hold its thrusters, out of sight until the stages part
+  addNozzles(group, turners('upper').flat(), MOUTH.upper, y)
   if (crew) { // NASA's marks, on a clear sheet around the tank
     const marks = picture(512, 2048, (c) => {
       c.translate(256, 0)

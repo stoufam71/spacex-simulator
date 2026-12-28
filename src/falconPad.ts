@@ -1,4 +1,4 @@
-// Falcon 9 launch pad: raised deck, flame trench, launch mount, and the strongback that falls back at liftoff.
+// Falcon 9 launch pad: raised deck, flame trench, launch mount, the strongback that falls back at liftoff, and the crew tower.
 import * as THREE from 'three'
 import { at, block, deckTexture, floodlights, hose, railing } from './padParts.ts'
 import { beam, black, box, mesh, steel, truss, tube, white } from './sites.ts'
@@ -102,7 +102,67 @@ export function buildFalconPad(group: THREE.Group): (back: number) => void {
     ...railing(at(-45.5, DECK, -31.5), at(45.5, DECK, -31.5)),
   ], yellow)
 
+  crewTower(group)
   floodlights(group, DECK, 24, 30, [[-41, -28], [41, -28], [-44, 4], [44, 4]])
 
   return (back) => { strongback.rotation.z = REST + 0.6 * back * back * (3 - 2 * back) }
+}
+
+/** The crew tower at pad 40, where every crew launches from since 2026. Measured on NASA's photos of Crew-13.
+ * The arm is swung clear of the rocket, as it is from long before liftoff. */
+function crewTower(group: THREE.Group) {
+  const tower = new THREE.Group()
+  tower.position.set(0, DECK, -27) // at a right angle to the strongback
+  group.add(tower)
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.65, metalness: 0.4 })
+  const pale = new THREE.MeshStandardMaterial({ color: 0xb9bdbf, roughness: 0.7 })
+  const X = 5.8, Z = 5.6, BAY = 6.4, BAYS = 12, TOP = BAY * BAYS, OUT = X + 8 // OUT: how far the platforms at the top stick out
+
+  const frame: THREE.BufferGeometry[] = [box(3.9, TOP + 3.4, 4.4, -1.6, TOP / 2 + 1.7, 1)] // the elevator's shaft, up through the roof
+  const corners = [[-X, Z], [X, Z], [X, -Z], [-X, -Z]]
+  corners.forEach(([x, z], i) => {
+    const [nx, nz] = corners[(i + 1) % 4]
+    frame.push(box(0.7, TOP, 0.7, x, TOP / 2, z))
+    for (let k = 0; k < BAYS; k++) {
+      const y = k * BAY, [from, to] = k % 2 ? [y, y + BAY] : [y + BAY, y]
+      frame.push(beam(at(x, y + BAY, z), at(nx, y + BAY, nz), 0.75), beam(at(x, from, z), at(nx, to, nz), 0.42))
+    }
+  })
+  for (let k = 0; k < BAYS; k++) { // stairs: two flights a floor, with a landing between them
+    const y = k * BAY
+    frame.push(box(4.6, 0.15, 2, 3.2, y + BAY, 4.4), box(4.6, 0.15, 2, 3.2, y + BAY / 2, -4.4))
+    for (const [x, y0, y1] of [[2.2, y, y + BAY / 2], [4.4, y + BAY, y + BAY / 2]]) for (const side of [-0.8, 0.8]) frame.push(beam(at(x + side, y0, 3.5), at(x + side, y1, -3.5), 0.22), beam(at(x + side, y0 + 1.1, 3.5), at(x + side, y1 + 1.1, -3.5), 0.08))
+  }
+
+  // Four platforms at the top with the machinery, and the slides for getting away under the second one from the bottom
+  const rails: THREE.BufferGeometry[] = [...railing(at(-X, TOP, Z), at(OUT, TOP, Z)), ...railing(at(-X, TOP, -Z), at(OUT, TOP, -Z)), ...railing(at(OUT, TOP, -Z), at(OUT, TOP, Z)), ...railing(at(-X, TOP, -Z), at(-X, TOP, Z))]
+  for (let k = 0; k < 4; k++) {
+    const y = TOP - k * BAY
+    frame.push(box(OUT - X, 0.3, Z * 2, (OUT + X) / 2, y, 0), box(0.6, 0.9, Z * 2, OUT, y, 0), ...[-Z, Z].map((z) => box(OUT - X, 0.9, 0.6, (OUT + X) / 2, y, z)))
+    if (!k) continue
+    rails.push(...railing(at(X, y, Z), at(OUT, y, Z)), ...railing(at(OUT, y, -Z), at(OUT, y, Z)))
+    frame.push(...[-Z, Z].map((z) => beam(at(OUT, y, z), at(X, y + BAY, z), 0.4)))
+    if (k !== 2) frame.push(box(3.4, 2, 3, X + 3, y + 1.4, 1.2), box(1.8, 1.4, 5, X + 6, y + 1.1, -1), tube(0.35, 5.5, 0, 0, 0).rotateX(Math.PI / 2).translate(X + 3, y + 3, 0), tube(0.6, 2.4, X + 5.8, y + 1.5, 3.4))
+  }
+  frame.push(...[-Z, Z].map((z) => box(0.5, 3 * BAY, 0.5, OUT, TOP - 1.5 * BAY, z)))
+  frame.push(...[2.2, 5.4].map((x) => new THREE.BoxGeometry(2, 3.4, 2.4).rotateZ(0.7).translate(X + x, TOP - 2 * BAY - 1.6, 1)))
+  frame.push(...[-3, -1.4, 0].map((x) => tube(0.05, 4, x, TOP + 5, 0)))
+  mesh(tower, frame, dark)
+  mesh(tower, rails, dark)
+  mesh(tower, [[-X - 0.5, Z], [X - 0.6, Z + 0.55], [-X - 0.5, -Z], [X + 0.5, -Z]].map(([x, z]) => box(0.6, TOP, 0.6, x, TOP / 2, z)), pale)
+
+  // The arm: a closed walkway with a band of windows, on big triangular brackets
+  const arm = new THREE.Group()
+  arm.position.set(-X - 0.4, 69.2 - DECK, Z) // level with the hatch
+  arm.rotation.y = Math.PI - 0.1 // it swings a quarter turn from the capsule's hatch
+  tower.add(arm)
+  const LONG = 26, WIDE = 2.9
+  const side = new THREE.Shape([[0, 4.9], [1.2, 4.9], [8.4, 1.75], [8.4, -1.55], [1.2, -4.7], [0, -4.7]].map(([x, y]) => new THREE.Vector2(x, y)))
+  for (const k of [-1, 1]) side.holes.push(...[[[0.9, 2.3], [0.9, 4], [3, 3.2], [3, 2.3]], [[3.7, 2.3], [3.7, 2.9], [5.1, 2.3]]].map((hole) => new THREE.Path(hole.map(([x, y]) => new THREE.Vector2(x, y * k)))))
+  mesh(arm, [
+    box(LONG, 1.1, WIDE, LONG / 2, 1.2, 0), box(LONG, 1.2, WIDE, LONG / 2, -0.95, 0), box(0.35, 3.3, WIDE, LONG - 0.17, 0.1, 0),
+  ], white)
+  mesh(arm, [-1, 1].map((k) => new THREE.ExtrudeGeometry(side, { depth: 0.3, bevelEnabled: false }).translate(0, 0, k * 1.45 - 0.15)), white)
+  mesh(arm, [box(LONG - 0.3, 1, WIDE - 0.1, LONG / 2 - 0.1, 0.15, 0), box(8.2, 1, 3.24, 4.6, 0.15, 0), box(1.2, 10.5, 1.2, -0.4, 0.1, 0)], black)
+  mesh(arm, Array.from({ length: 9 }, (_, i) => box(2.3, 0.66, i < 3 ? 3.28 : WIDE - 0.04, 1.95 + i * 2.75, 0.15, 0)), new THREE.MeshStandardMaterial({ color: 0x6f7f86, roughness: 0.15, metalness: 0.5 }))
 }
