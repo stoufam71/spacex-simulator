@@ -213,20 +213,19 @@ export function engineBay(group: THREE.Group, r: number, y: number, depth: numbe
 const shield = new THREE.MeshStandardMaterial({ color: 0x2c2b2b, roughness: 0.9, metalness: 0.1, side: THREE.DoubleSide })
 const bayWall = new THREE.MeshStandardMaterial({ color: 0x6d7278, roughness: 0.55, metalness: 0.7, side: THREE.DoubleSide })
 const bayInside = new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.9, side: THREE.BackSide })
-const titanium = new THREE.MeshStandardMaterial({ color: 0x6f6a64, roughness: 0.55, metalness: 0.75 })
+const titanium = new THREE.MeshStandardMaterial({ color: 0x8c857b, roughness: 0.55, metalness: 0.7 })
 const bayPlate = new THREE.MeshStandardMaterial({ color: 0x7a7f86, roughness: 0.6, metalness: 0.5 })
 
 /** A real lattice, so light and sky show through. Hinge at the origin, extends along +y. */
 type Outline = [number, number][]
 
 /** A grid fin that extends along +y from its hinge: a diagonal lattice inside the outline, with a cross plate and a solid triangle at the root.
- *  The outline starts with the root edge and its two shoulders come next and last. Without a frame the lattice leaves a saw-tooth edge. */
-function gridFin(outline: Outline, depth: number, pitch: number, thick: number, framed: boolean) {
-  const last = outline.length - 1
+ *  The outline starts with the root edge and its two shoulders come next and last. */
+function gridFin(outline: Outline, depth: number, pitch: number, thick: number) {
   const bar = ([x0, y0]: [number, number], [x1, y1]: [number, number], w: number) =>
     box(Math.hypot(x1 - x0, y1 - y0) + w, w, depth).rotateZ(Math.atan2(y1 - y0, x1 - x0)).translate((x0 + x1) / 2, (y0 + y1) / 2, 0)
-  const parts: THREE.BufferGeometry[] = [bar(outline[last], outline[2], thick * 3)]
-  outline.forEach((p, i) => { if (framed || i < 2 || i === last) parts.push(bar(p, outline[(i + 1) % outline.length], thick * 3.4)) })
+  const parts: THREE.BufferGeometry[] = [bar(outline[outline.length - 1], outline[2], thick * 3)]
+  outline.forEach((p, i) => parts.push(bar(p, outline[(i + 1) % outline.length], thick * 3.4)))
   const root = new THREE.Shape([outline[0], outline[1], [0, outline[2][1]]].map(([x, y]) => new THREE.Vector2(x, y)))
   parts.push(new THREE.ExtrudeGeometry(root, { depth: depth * 0.9, bevelEnabled: false }).translate(0, 0, -depth * 0.45))
   const half = outline[2][0], end = Math.max(...outline.map(([, y]) => y))
@@ -241,7 +240,44 @@ function gridFin(outline: Outline, depth: number, pitch: number, thick: number, 
   }
   return mergeGeometries(parts.map((p) => p.index ? p.toNonIndexed() : p))
 }
-const FALCON_FIN: Outline = [[-0.3, 0], [0.3, 0], [0.78, 0.5], [0.78, 1.95], [-0.78, 1.95], [-0.78, 0.5]]
+
+// Falcon's titanium fin, in metres, measured on photos of Iridium-2 and B1046. The rocket is on its +z side while it is folded, and below it once it is open.
+const FIN = { root: 0.35, half: 0.61, shoulder: 0.37, end: 1.56, across: 0.244, along: 0.22, hull: 1.83 }
+/** Solid side and tip plates around a diagonal lattice that is thickest along the middle. The edge toward the rocket is scalloped, with a point at each crossing. */
+function falconFin() {
+  const { root, half, shoulder, end, across, along, hull } = FIN, slope = along / across
+  const outer = (x: number, y: number) => -THREE.MathUtils.mapLinear(Math.max(y, shoulder), shoulder, end, 0.2, 0.1) * THREE.MathUtils.smoothstep(y, -0.1, shoulder) * (1 - (Math.abs(x) / half) ** 1.7)
+  const inner = (x: number) => 0.09 + hull - Math.sqrt(hull * hull - x * x) // follows the hull it folds against
+  /** A plate from one point to another. `way` is the lattice direction that crosses it. */
+  const plate = ([x0, y0]: [number, number], [x1, y1]: [number, number], thick: number, dip: number, way = 1) => {
+    const long = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(long / 0.02))
+    const g = new THREE.BoxGeometry(long, thick, 1, n, 1, 1), p = g.getAttribute('position')
+    for (let i = 0; i < p.count; i++) {
+      const k = p.getX(i) / long + 0.5, off = p.getY(i), x = x0 + (x1 - x0) * k, y = y0 + (y1 - y0) * k
+      const z = p.getZ(i) < 0 ? outer(x, y) : inner(x) - dip * Math.abs(Math.sin((Math.PI * (y - end + way * slope * (x - half))) / along))
+      p.setXYZ(i, x - ((y1 - y0) / long) * off, y + ((x1 - x0) / long) * off, z)
+    }
+    return g
+  }
+  const outline: Outline = [[root, 0], [half, shoulder], [half, end], [-half, end], [-half, shoulder], [-root, 0], [0, 0.2]]
+  const parts: THREE.BufferGeometry[] = outline.map((p, i) => plate(p, outline[(i + 1) % outline.length], i > 4 ? 0.055 : 0.028, i > 4 ? 0 : 0.045))
+  for (const way of [1, -1]) for (let c = end + slope * half; c > -slope * half; c -= along) {
+    const ends: Outline = [] // where the line y = c - way slope x crosses the outline
+    outline.forEach(([x0, y0], k) => {
+      const [x1, y1] = outline[(k + 1) % outline.length]
+      const a = y0 + way * slope * x0 - c, b = y1 + way * slope * x1 - c
+      if (a * b < 0) ends.push([x0 + ((x1 - x0) * a) / (a - b), y0 + ((y1 - y0) * a) / (a - b)])
+    })
+    ends.sort((a, b) => a[0] - b[0])
+    for (let k = 0; k + 1 < ends.length; k += 2) parts.push(plate(ends[k], ends[k + 1], 0.018, 0.08, -way))
+  }
+  for (const side of [-1, 1]) {
+    parts.push(plate([side * 2 * across, 0.19], [side * 2 * across, end - 5.5 * along], 0.018, 0), plate([side * across, 0.06], [side * across, end - 5.5 * along], 0.018, 0))
+    parts.push(tube(0.075, 0.12, 0.075, 20).rotateZ(Math.PI / 2).translate(side * root, 0, 0)) // bearing
+  }
+  parts.push(box(0.17, 0.2, 0.27).translate(0, 0.21, -0.045), box(0.05, 0.14, 0.07).translate(0, 0.05, 0.02)) // where the arm that opens it takes hold
+  return toCreasedNormals(mergeGeometries(parts.map((p) => { const g = p.index ? p.toNonIndexed() : p; g.clearGroups(); return g })), 0.6)
+}
 const HEAVY_FIN: Outline = [[-0.6, 0], [0.6, 0], [1.75, 1.15], [1.75, 3.1], [0.95, 3.9], [-0.95, 3.9], [-1.75, 3.1], [-1.75, 1.15]]
 
 // Falcon's landing leg, in metres from its hinges: an A-frame with a narrow foot and two arms that meet the next legs at the base.
@@ -491,7 +527,7 @@ export function buildRocket(id: VehicleId, load?: Top): Rocket {
   const upper = new THREE.Group()
   const L = v.length
   const r = v.radius
-  const fins: { hinge: THREE.Object3D; angle: number }[] = []
+  const fins: { turn: THREE.Object3D; hinge: THREE.Object3D; angle: number }[] = []
   const legs: { hinge: THREE.Object3D; strut: THREE.Object3D }[] = []
   let flaps: Flap[] = []
   let ship: Ship | null = null
@@ -531,19 +567,25 @@ export function buildRocket(id: VehicleId, load?: Top): Rocket {
     return pivot
   }
 
-  const finY = small ? F9.joint + 0.6 : 65.35
-  const fin = small ? gridFin(FALCON_FIN, 0.17, 0.39, 0.026, false) : gridFin(HEAVY_FIN, 0.5, 0.4375, 0.035, true)
+  const finY = small ? F9.joint + 0.9 : 65.35
+  const fin = small ? falconFin() : gridFin(HEAVY_FIN, 0.5, 0.4375, 0.035)
   fin.rotateY(Math.PI / 2)
   const finAngles = id === 'ship' || id === 'hls' ? [] : small ? [1, 3, 5, 7].map((k) => (k * Math.PI) / 4) : [Math.PI / 2, 0, -Math.PI / 2]
   for (const angle of finAngles) {
     const pivot = mount(angle, finY, r + 0.15)
-    if (small) add(pivot, box(0.5, 0.5, 0.75), dark, -0.05)
+    const turn = new THREE.Group()
+    pivot.add(turn)
+    if (small) add(turn, mergeGeometries([ // round plate that turns with the fin, and a block for each bearing
+      tube(0.4, 0.12, 0.44, 40).rotateZ(-Math.PI / 2).translate(-0.12, 0, 0), box(0.02, 0.24, 0.12).translate(-0.05, 0.02, 0),
+      ...[-0.45, 0.45].map((z) => box(0.34, 0.2, 0.07).translate(-0.09, -0.08, z)), tube(0.05, 0.98, 0.05, 16).rotateX(Math.PI / 2).translate(0, -0.1, 0),
+    ].map((g) => g.index ? g.toNonIndexed() : g)), dark)
     else add(pivot, tube(0.6, 0.4, 0.6, 24).rotateZ(Math.PI / 2), metal) // round bearing
     const hinge = new THREE.Group()
-    add(hinge, fin, small ? titanium : dark, small ? -0.1 : 0, 0.2, 0)
+    add(hinge, fin, small ? titanium : dark, 0, small ? 0 : 0.2, 0)
     hinge.rotation.z = small ? -Math.PI : -Math.PI / 2 // Falcon's hang down until the stages part, Super Heavy's never fold
-    pivot.add(hinge)
-    fins.push({ hinge, angle })
+    if (small) hinge.position.y = -0.1
+    turn.add(hinge)
+    fins.push({ turn, hinge, angle })
     if (!small && angle) add(pivot, mergeGeometries([box(0.3, 0.3, 0.35).translate(0, 0.12, 0), box(0.5, 0.12, 1)]), metal, 0.45, -0.46) // catch pin: the arms take the weight here
   }
 
@@ -703,10 +745,10 @@ export function buildRocket(id: VehicleId, load?: Top): Rocket {
       const out = small && !s.upper ? 2 : 1
       const follow = 1 - Math.exp(-dt * 9)
       finTurn += ((s.result ? 0 : s.fins * FIN_TURN) - finTurn) * follow // eased twice, so quick corrections don't make the fins buzz
-      for (const { hinge, angle } of fins) {
+      for (const { turn, hinge, angle } of fins) {
         hinge.rotation.z += (-out * (Math.PI / 2) - hinge.rotation.z) * Math.min(1, dt * 1.5)
         // Each fin turns about its own arm. Together they push the top sideways without rolling the rocket.
-        hinge.rotation.x += (Math.sin(angle) * finTurn - hinge.rotation.x) * follow
+        turn.rotation.x += (Math.sin(angle) * finTurn - turn.rotation.x) * follow
       }
 
       const down = (s.upper && s.phase === 'landing' && s.y < 700) || (s.phase === 'touchdown' && s.y < 1200) ? 1 : 0
