@@ -20,7 +20,7 @@ const held = new Set<string>()
 const touches = new Map<number, string>() // finger on a flight button: the key it stands for
 
 // Shown over the cut to the next scene
-const LATER: Partial<Record<State['phase'], string>> = { refuel: 'Near the fuel depot', tli: 'Tanks full, 45 minutes later', capture: 'Three days later', braking: 'Half an orbit later', descent: 'Half an orbit later', docking: 'The next day, near the space station', retro: 'Six months later', reentry: 'Half an orbit later' }
+const LATER: Partial<Record<State['phase'], string>> = { refuel: 'Near the tanker', tli: 'Tanks full, 45 minutes later', capture: 'Three days later', braking: 'Half an orbit later', descent: 'Half an orbit later', docking: 'The next day, near the space station', retro: 'Six months later', reentry: 'Half an orbit later' }
 const later = (s: State) => s.escaped ? undefined : s.phase === 'retro' && s.part === 'cargo' ? 'A month later' : LATER[s.phase]
 
 let playing = false

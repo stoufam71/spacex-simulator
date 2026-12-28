@@ -394,8 +394,11 @@ export function shipHull(from: number, to: number, grow = 0): [number, number][]
   return heights.map((y) => [Math.max(0.001, shipRadius(y) + grow * Math.min(1, shipRadius(y))), y])
 }
 
+/** The cones on the steel side that catch the other ship's struts for refuelling in orbit: degrees from its centre line, height. */
+export const DROGUES = [[40, 34.5], [24, 2.55]]
+
 /** The upper stage, from photos of the V3 ships: +x is the tiled side, -x faces the tower. Heights are metres above the skirt. */
-function buildShip(group: THREE.Group, r: number, L: number): Ship {
+export function buildShip(group: THREE.Group, r: number, L: number): Ship {
   const flaps: Flap[] = []
   const ship = steel(21)
   const tiles = hexTiles()
@@ -502,7 +505,7 @@ function buildShip(group: THREE.Group, r: number, L: number): Ship {
     for (let i = 0; i < 20; i++) black.push(lee(box(0.38, 0.05, 0.64), side * 15, 4.8 + i * 1.55)) // seams of its covers
     black.push(lee(box(0.1, 0.75, 0.75), side * 32, 41, at(41) - 0.02)) // Starlink antenna
     black.push(lee(box(0.16, 0.87, 0.3), side * 2.2, 3.05)) // fuelling plate
-    for (const [angle, y] of [[40, 34.5], [24, 2.55]]) { // docking drogues for refuelling in orbit
+    for (const [angle, y] of DROGUES) {
       const port = (g: THREE.BufferGeometry, off: number) => g.rotateZ(Math.PI / 2).translate(-off, 0, 0)
       shiny.push(lee(port(new THREE.CylinderGeometry(0.4, 0.4, 0.7, 20, 1, true), 0.1), side * angle, y), lee(port(new THREE.TorusGeometry(0.36, 0.05, 6, 20).rotateX(Math.PI / 2), 0.45), side * angle, y))
       black.push(lee(port(new THREE.ConeGeometry(0.34, 0.5, 20, 1).rotateX(Math.PI), 0.18), side * angle, y))

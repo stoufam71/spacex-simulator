@@ -9,8 +9,8 @@ import { brakeNozzles, buildStation, drift, escapeNozzles, turning } from './cap
 import { ON_TOP } from './dragon.ts'
 import type { Hangar } from './hangar.ts'
 import { $ } from './hud.ts'
-import { buildDepot, pushers, smallNozzles } from './lander.ts'
-import { fromDepot, MOON_SPEED, onSmall } from './moon.ts'
+import { buildStruts, buildTanker, pushers, smallNozzles } from './lander.ts'
+import { fromDepot, MOON_SPEED, onSmall, TANKER } from './moon.ts'
 import { LOW_SUN, moonShader } from './moonScene.ts'
 import { buildRocket, engineLayout, SLOT, WIND_DOWN, type Rocket, type Top } from './rockets.ts'
 import { airAt, atMoon, baseX, baseY, fullThrust, ORBIT_SPEED, pastOrbit, returning, speed, upperBase, upperPower, type State } from './sim.ts'
@@ -56,7 +56,7 @@ export class View {
   private smoke = new Smoke(this.noise)
   private debris = new Debris()
   private satellites = new Satellites()
-  private depot: ReturnType<typeof buildDepot> | null = null
+  private tanker: { ship: THREE.Group; struts: ReturnType<typeof buildStruts> } | null = null
   private small = new Nozzles(this.noise, smallNozzles(VEHICLES.hls.radius), 9, new THREE.Color(2.2, 1.5, 1.9))
   private thrusters = Object.entries(pushers(VEHICLES.hls.radius)).map(([way, places]) => ({ way, jets: new Nozzles(this.noise, places, 7, new THREE.Color(0.75, 0.8, 0.9)) }))
   private station: THREE.Group | null = null
@@ -200,8 +200,10 @@ export class View {
       this.scene.add(rocket.booster, rocket.upper, m.site.group)
       if (id === 'hls') {
         rocket.booster.add(this.small.group, ...this.thrusters.map((t) => t.jets.group))
-        this.depot = buildDepot(v.radius)
-        this.scene.add(this.depot.group)
+        this.tanker = { ship: buildTanker(v.radius), struts: buildStruts(v.radius, TANKER.reach) }
+        this.tanker.ship.rotation.z = -Math.PI / 2 // flies level
+        rocket.booster.add(this.tanker.struts.group)
+        this.scene.add(this.tanker.ship)
       }
       if (id === 'dragon') {
         const gas = new THREE.Color(0.75, 0.8, 0.9)
@@ -279,15 +281,14 @@ export class View {
     const nozzle = m.rocket.upperNozzle.r
     m.upperPlume.update(this.time, this.upperBurn, nozzle, 16 + 25 * nozzle, s.upper?.y ?? s.y)
     m.jets.update(this.time, moving ? dt : 0, s.result ? 0 : s.rcs)
-    if (this.depot) {
+    if (this.tanker) {
       this.small.update(this.time, dt, onSmall(s) ? power : 0)
-      const firing: Record<string, number> = s.phase === 'refuel' && !s.result ? { east: s.pushX, west: -s.pushX, up: s.pushY, down: -s.pushY } : {}
+      const firing: Record<string, number> = s.phase === 'refuel' && !s.result ? { up: s.pushX, down: -s.pushX, west: s.pushY, east: -s.pushY } : {} // it lies level, so its nose is `up`
       for (const { way, jets } of this.thrusters) jets.update(this.time, dt, Math.min(1, Math.max(0, firing[way] ?? 0) * 4))
-      this.depot.group.visible = s.depot !== null
-      if (s.depot) {
-        this.depot.group.position.set(s.depot.x, s.depot.y - VEHICLES.hls.ref, 0)
-        this.depot.dock(1 - THREE.MathUtils.smoothstep(s.docked > 0 ? 0 : fromDepot(s).gap, 6, 25))
-      }
+      const tanker = s.id === 'hls' ? s.depot : null
+      this.tanker.ship.visible = tanker !== null
+      if (tanker) this.tanker.ship.position.set(tanker.x - VEHICLES.hls.ref, tanker.y, 0)
+      this.tanker.struts.swing(tanker ? 1 - THREE.MathUtils.smoothstep(s.docked > 0 ? 0 : fromDepot(s).gap, 6, 25) : 0)
     }
     if (m.capsule) {
       m.capsule.escape.update(this.time, dt, s.phase === 'escape' ? power : 0)
@@ -509,7 +510,12 @@ export class View {
           const apart = s.depot.x - s.x
           target.x += apart / 2
           target.y += (s.depot.y - s.y) / 2
-          want.setLength(Math.max(length * far, (apart + (dragon ? 40 : 75)) / (0.728 * this.camera.aspect)))
+          if (dragon) want.setLength(Math.max(length * far, (apart + 40) / (0.728 * this.camera.aspect)))
+          else { // one above the other, and clear of the flight display
+            const room = tall ? above * 0.85 : 0.55, high = s.y - s.depot.y
+            want.set(-0.3, 0.36, 1).setLength(Math.max((Math.abs(apart) + 70) / (0.728 * this.camera.aspect), (high + 26) / (0.728 * room)))
+            if (!tall) target.y -= want.length() * 0.05
+          }
         }
         if (!tall) target.y -= length * (this.drop + 0.07 * pad)
       }

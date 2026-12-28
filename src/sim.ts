@@ -75,10 +75,10 @@ export interface State {
   sinceRelease: number // seconds
   burnMiss: number // metres the deorbit burn aimed beside the tower
   orbitError: number // metres the climb ended above or below the planned orbit
-  depot: { x: number; y: number } | null // the fuel depot or the space station's port, while close to it
+  depot: { x: number; y: number } | null // the tanker or the space station's port, while close to it
   docked: number // seconds since docking, 0 before
   dockSpeed: number
-  pushX: number // thrusters moving the ship to the depot, m/s²
+  pushX: number // thrusters moving the ship to the tanker or the station, m/s²
   pushY: number
   moonMiss: number // metres the Moon burn aimed too high or low
   lowPoint: number // height of the low point of the lunar orbit
@@ -601,7 +601,7 @@ function finishLeg(s: State, v: Vehicle) {
     ])
   } else if (s.from === 'climb') {
     const rise = Math.abs(s.vy)
-    succeed(s, 'In orbit', s.part === 'moon' ? 'The fuel depot is close by.' : s.id === 'dragon' ? 'The space station is ahead.' : 'Starship is ready to release its satellites.', [
+    succeed(s, 'In orbit', s.part === 'moon' ? 'The tanker is close by.' : s.id === 'dragon' ? 'The space station is ahead.' : 'Starship is ready to release its satellites.', [
       orbitLine(s),
       { label: 'Climbing or falling', value: `${rise.toFixed(0)} m/s`, points: points(rise, 20, 400) },
     ])

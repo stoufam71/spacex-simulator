@@ -1,7 +1,7 @@
 // What a good pilot would do now. The HUD shows it as cues, the tests fly by it,
 // and the start point of each single part is a flight flown by it.
 import { flyDragon, guideDragon } from './dragon.ts'
-import { fromDepot, guideMoon, onDepot, portOf } from './moon.ts'
+import { closing, dockInput, fromDepot, guideMoon, onDepot, portOf } from './moon.ts'
 import { deg, VEHICLES, type VehicleId } from './vehicles.ts'
 import {
   airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, canSeparate, DT, dynamicPressure, fullThrust, gravity, mass,
@@ -226,12 +226,12 @@ function burnHeight(s: State, from: number, to: number, accel: number): number {
   return height
 }
 
-/** Closes in on the depot: level with its port first, then slower and slower. */
+/** Closes in on the tanker or the station: in line with its port first, then slower and slower. */
 function toDepot(s: State): Input {
-  const { gap, off } = fromDepot(s), port = portOf(s)
-  const want = Math.abs(off) > port.wide * 0.5 && gap < 40 ? 0 : clamp(gap * 0.08, port.speed * 0.4375, 5), rise = clamp(-0.15 * off, -1.5, 1.5)
+  const { gap, off } = fromDepot(s), { toward, beside } = closing(s), port = portOf(s)
+  const want = Math.abs(off) > port.wide * 0.5 && gap < 40 ? 0 : clamp(gap * 0.08, port.speed * 0.4375, 5), side = clamp(-0.15 * off, -1.5, 1.5)
   const key = (short: number, dead: number) => (Math.abs(short) > dead ? Math.sign(short) : 0)
-  return { steer: key(want - (s.vx - ORBIT_SPEED), 0.05), throttle: Math.abs(off) > 0.2 || Math.abs(s.vy) > 0.1 ? key(rise - s.vy, 0.05) : 0, engine: false }
+  return { ...dockInput(s, key(want - toward, 0.05), Math.abs(off) > 0.2 || Math.abs(beside) > 0.1 ? key(side - beside, 0.05) : 0), engine: false }
 }
 
 /** Turns the guide into the same key presses a player has. */

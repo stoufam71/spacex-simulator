@@ -1,4 +1,4 @@
-// The Moon mission from the fuel depot on: docking, the burns there, and the landing. There is no air in any of it.
+// The Moon mission from the tanker on: docking, the burns there, and the landing. There is no air in any of it.
 // Near the Moon, x is the way flown over the ground, so its curve shows up as a push upward at high speed.
 import type { Guide } from './guidance.ts'
 import {
@@ -16,17 +16,17 @@ const G0 = 9.81
 export const TANKS = 640_000 // one docking stands in for many tanker flights
 const PUSH = 0.25 // m/s² from the thrusters
 interface Port { reach: number; wide: number; speed: number; lost: number; high: number; away: string; hit: string }
-const DEPOT: Port = {
+export const TANKER: Port = {
   reach: 10.5, // metres between the middles of the ships once the ports touch
   wide: 1.2, // metres the ports may be apart
   speed: 0.8, // m/s
   lost: 700,
   high: VEHICLES.hls.length,
-  away: 'depot', hit: 'The ship drifted too far away to come back for its fuel.',
+  away: 'tanker', hit: 'The ship drifted too far away to come back for its fuel.',
 }
 const STATION: Port = { reach: 2.12, wide: 0.8, speed: 0.4, lost: 400, high: 12, away: 'station', hit: 'Dragon drifted too far away from the space station.' }
 /** What the ship is about to dock with. */
-export const portOf = (s: State) => (s.id === 'dragon' ? STATION : DEPOT)
+export const portOf = (s: State) => (s.id === 'dragon' ? STATION : TANKER)
 const FILL = 12 // seconds
 
 // Moon burn. Like the orbit, simplified: only the speed counts.
@@ -92,7 +92,7 @@ function tooFast(s: State): number {
   return s.vx - lo
 }
 
-/** The ship in Earth orbit, a little way from the depot. */
+/** The ship in Earth orbit, a little way from the tanker. */
 export function onDepot(assisted: boolean): State {
   const s = onPad('hls', 'moon', assisted)
   Object.assign(s, { t: 90 * 60, x: 300_000, y: ORBIT_HEIGHT, vx: ORBIT_SPEED })
@@ -101,8 +101,8 @@ export function onDepot(assisted: boolean): State {
 }
 
 export function meet(s: State) {
-  Object.assign(s, { on: false, power: 0, vx: ORBIT_SPEED, vy: 0, y: ORBIT_HEIGHT, tilt: 0, hold: 0, spin: 0, prop: ORBIT_PROP, engines: 6, docked: 0 })
-  s.depot = { x: s.x + 160, y: s.y + 18 }
+  Object.assign(s, { on: false, power: 0, vx: ORBIT_SPEED, vy: 0, y: ORBIT_HEIGHT, tilt: 90 * deg, hold: 90 * deg, spin: 0, prop: ORBIT_PROP, engines: 6, docked: 0 })
+  s.depot = { x: s.x + 18, y: s.y - 120 }
   enter(s, 'refuel')
 }
 
@@ -181,8 +181,21 @@ export function steer(s: State, input: Input, dt: number, height: number, push: 
   if (s.tilt < -Math.PI) { s.tilt += 2 * Math.PI; s.hold += 2 * Math.PI }
 }
 
-/** Metres left to the port, and how far above it the ship is. */
-export const fromDepot = (s: State) => ({ gap: s.depot!.x - s.x - portOf(s).reach, off: s.y - s.depot!.y })
+/** Starship flies level and sinks onto the tanker below it. Dragon flies forward into the station's port. */
+const sinks = (s: State) => s.id === 'hls'
+
+/** Metres left to the port, and how far beside it the ship is: above the station's port, or ahead of the tanker's. */
+export const fromDepot = (s: State) => {
+  const ahead = s.x - s.depot!.x, over = s.y - s.depot!.y
+  return sinks(s) ? { gap: over - portOf(s).reach, off: ahead } : { gap: -ahead - portOf(s).reach, off: over }
+}
+
+/** m/s toward the port, and beside it. */
+export const closing = (s: State) => (sinks(s) ? { toward: -s.vy, beside: s.vx - ORBIT_SPEED } : { toward: s.vx - ORBIT_SPEED, beside: s.vy })
+
+/** What the steer and throttle keys do toward the port and beside it, and back from that to the keys. */
+export const dockKeys = (s: State, a: number, b: number): [number, number] => (sinks(s) ? [-b, a] : [a, b])
+export const dockInput = (s: State, toward: number, beside: number) => (sinks(s) ? { steer: beside, throttle: -toward } : { steer: toward, throttle: beside })
 
 function refuel(s: State, input: Input, dt: number) {
   closeIn(s, input, dt)
@@ -197,43 +210,54 @@ function refuel(s: State, input: Input, dt: number) {
   }
 }
 
-/** Docking. The keys push the ship sideways, up and down. It keeps its angle by itself. */
+/** Docking. The keys push the ship forward, back, up and down. It keeps its angle by itself. */
 export function closeIn(s: State, input: Input, dt: number) {
   const d = s.depot!
   const port = portOf(s)
   const { gap, off } = fromDepot(s) // before either of them moves on
+  const touch = () => Object.assign(s, sinks(s) ? { y: d.y + port.reach } : { x: d.x - port.reach })
   d.x += ORBIT_SPEED * dt
   if (s.docked > 0) {
     s.docked += dt
-    s.x = d.x - port.reach
+    if (sinks(s)) s.x = d.x
+    touch()
     s.pushX = s.pushY = 0
     return
   }
-  let u = s.vx - ORBIT_SPEED
+  let { toward: u, beside: w } = closing(s)
+  const move = () => {
+    const { steer, throttle } = dockInput(s, u, w)
+    Object.assign(s, { vx: ORBIT_SPEED + steer, vy: throttle })
+  }
   const ease = (rate: number) => clamp(-rate / dt, -PUSH, PUSH) // stops a drift
-  s.pushX = input.steer * PUSH
-  s.pushY = input.throttle * PUSH
+  const [near, side] = dockKeys(s, input.steer, input.throttle)
+  let pushIn = near * PUSH, pushSide = side * PUSH
   if (s.assisted) {
-    const top = clamp(Math.sqrt(0.25 * Math.max(0, gap)), port.speed / 2, 6) // no faster than it can stop
-    if (!input.steer) s.pushX = ease(u)
-    else if (u * input.steer > (input.steer > 0 ? top : 8)) s.pushX = ease(u - input.steer * (input.steer > 0 ? top : 8))
-    if (!input.throttle) s.pushY = ease(s.vy)
-    else if (s.vy * input.throttle > clamp(Math.abs(off) * 0.25, 0.3, 3)) s.pushY = ease(s.vy - input.throttle * clamp(Math.abs(off) * 0.25, 0.3, 3))
+    const top = near > 0 ? clamp(Math.sqrt(0.25 * Math.max(0, gap)), port.speed / 2, 6) : 8 // no faster than it can stop
+    const sideTop = clamp(Math.abs(off) * 0.25, 0.3, 3)
+    if (!near) pushIn = ease(u)
+    else if (u * near > top) pushIn = ease(u - near * top)
+    if (!side) pushSide = ease(w)
+    else if (w * side > sideTop) pushSide = ease(w - side * sideTop)
   }
-  u += s.pushX * dt
-  s.vy += s.pushY * dt
-  s.x += (ORBIT_SPEED + u) * dt
+  const push = dockInput(s, pushIn, pushSide)
+  s.pushX = push.steer
+  s.pushY = push.throttle
+  u += pushIn * dt
+  w += pushSide * dt
+  move()
+  s.x += s.vx * dt
   s.y += s.vy * dt
-  s.vx = ORBIT_SPEED + u
   if (Math.hypot(d.x - s.x, s.y - d.y) > port.lost) return fail(s, `Lost the ${port.away}`, port.hit)
-  if (d.x - s.x > port.reach || Math.abs(s.y - d.y) > port.high || u <= 0) return
-  if (Math.hypot(u, s.vy) > port.speed) return fail(s, `Hit the ${port.away}`, `It bumped into the ${port.away} at ${Math.hypot(u, s.vy).toFixed(1)} m/s. The limit is ${port.speed} m/s.`)
-  s.x = d.x - port.reach
-  if (Math.abs(s.y - d.y) > port.wide) {
-    s.vx = ORBIT_SPEED - 0.6 * u // the ports missed each other, so it bounces off
-    return
+  const now = fromDepot(s)
+  if (now.gap > 0 || Math.abs(now.off) > port.high || u <= 0) return
+  if (Math.hypot(u, w) > port.speed) return fail(s, `Hit the ${port.away}`, `It bumped into the ${port.away} at ${Math.hypot(u, w).toFixed(1)} m/s. The limit is ${port.speed} m/s.`)
+  touch()
+  if (Math.abs(now.off) > port.wide) {
+    u *= -0.6 // the ports missed each other, so it bounces off
+    return move()
   }
-  Object.assign(s, { docked: dt, dockSpeed: Math.hypot(u, s.vy), vx: ORBIT_SPEED, vy: 0, y: d.y })
+  Object.assign(s, { docked: dt, dockSpeed: Math.hypot(u, w), vx: ORBIT_SPEED, vy: 0 }, sinks(s) ? { x: d.x } : { y: d.y })
 }
 
 const aim = (s: State) => (s.vx - MOON_SPEED) * MOON_REACH
@@ -353,17 +377,20 @@ function plan(s: State) {
 }
 
 export function dockCue(s: State): string {
-  const { gap, off } = fromDepot(s), port = portOf(s)
-  return Math.abs(off) > port.wide * 0.7 && gap < 60 ? (off < 0 ? 'Hold W to rise to the port' : 'Hold S to sink to the port')
-    : gap > 60 ? `Hold D to move to the ${port.away}`
-    : s.vx - ORBIT_SPEED > Math.max(port.speed * 0.75, gap * 0.12) ? 'Too fast! Hold A to slow down'
-    : 'Touch the port gently'
+  const { gap, off } = fromDepot(s), port = portOf(s), sink = sinks(s)
+  if (Math.abs(off) > port.wide * 0.7 && gap < 60) {
+    if (sink) return off < 0 ? 'Hold D to move forward to the ports' : 'Hold A to move back to the ports'
+    return off < 0 ? 'Hold W to rise to the port' : 'Hold S to sink to the port'
+  }
+  return gap > 60 ? (sink ? 'Hold S to sink to the tanker' : `Hold D to move to the ${port.away}`)
+    : closing(s).toward > Math.max(port.speed * 0.75, gap * 0.12) ? `Too fast! Hold ${sink ? 'W' : 'A'} to slow down`
+    : sink ? 'Touch the tanker gently' : 'Touch the port gently'
 }
 
 export function guideMoon(s: State, g: Guide): Guide {
   const press = (engine: boolean, cue: string) => Object.assign(g, { engine, cue, urgent: true })
   if (s.phase === 'refuel') {
-    g.tilt = 0
+    g.tilt = 90 * deg
     g.cue = s.docked === 0 ? dockCue(s) : s.prop < TANKS ? 'Docked. Taking on fuel' : 'Tanks are full'
     return g
   }

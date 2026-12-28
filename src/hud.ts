@@ -1,6 +1,6 @@
 import { guide } from './guidance.ts'
 import { engineLayout } from './rockets.ts'
-import { fromDepot, inLowOrbit, LOW, MOON_TOLERANCE, orbitOf, portOf } from './moon.ts'
+import { closing, fromDepot, inLowOrbit, LOW, MOON_TOLERANCE, orbitOf, portOf } from './moon.ts'
 import { baseY, CLIMB_PROP, legOf, LEGS, missLimit, ORBIT_SPEED, PAIRS, returning, speed, type Leg, type State } from './sim.ts'
 import { COAST_X, VEHICLES } from './vehicles.ts'
 
@@ -82,7 +82,7 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   const km = Math.abs(height) >= 10_000
   text('altitude', km ? (height / 1000).toFixed(1) : Math.max(0, Math.round(height)).toLocaleString('en'))
   text('altitude-unit', km ? 'km' : home ? (s.id === 'falcon' ? 'm to pad' : s.id === 'ship' || s.id === 'starship' ? 'm to arms' : 'm') : 'm')
-  const nearing = s.phase === 'refuel' || s.phase === 'docking' ? s.vx - ORBIT_SPEED : null // m/s toward the depot or the station
+  const nearing = s.phase === 'refuel' || s.phase === 'docking' ? closing(s).toward : null // m/s toward the tanker or the station
   text('sink-label', nearing !== null ? (nearing < -0.05 ? 'Backing off' : 'Closing in') : s.vy < 0 ? 'Falling' : 'Climbing')
   const rate = Math.abs(nearing ?? s.vy)
   text('sink', rate.toFixed(rate < 20 ? 1 : 0))
@@ -103,7 +103,7 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   const climb = s.phase === 'climb'
   const burn = s.phase === 'tli' || s.phase === 'capture'
   $('target-box').classList.toggle('count', loaded || climb || nearing !== null || s.escaped)
-  text('target-label', loaded ? 'Satellites' : climb ? 'Orbital speed' : nearing !== null ? (s.id === 'dragon' ? 'Space station' : 'Fuel depot') : s.phase === 'tli' ? 'Path at the Moon' : burn ? 'Lunar orbit' : 'Landing point')
+  text('target-label', loaded ? 'Satellites' : climb ? 'Orbital speed' : nearing !== null ? (s.id === 'dragon' ? 'Space station' : 'Tanker') : s.phase === 'tli' ? 'Path at the Moon' : burn ? 'Lunar orbit' : 'Landing point')
   text('west', burn ? 'Too slow' : 'West')
   text('goal-name', s.phase === 'tli' ? 'Moon' : burn ? 'Orbit' : s.id === 'falcon' ? 'Pad' : s.id === 'hls' ? 'Site' : s.id === 'dragon' ? 'Target' : 'Tower arms')
   text('east', burn ? 'Too fast' : 'East')
@@ -116,7 +116,7 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   } else if (nearing !== null) {
     const { gap, off } = fromDepot(s)
     const level = Math.abs(off) <= portOf(s).wide
-    text('miss', s.docked > 0 ? 'Docked' : `${Math.max(0, gap).toFixed(gap < 10 ? 1 : 0)} m away, ${level ? 'level' : `${Math.abs(off).toFixed(0)} m too ${off < 0 ? 'low' : 'high'}`}`)
+    text('miss', s.docked > 0 ? 'Docked' : `${Math.max(0, gap).toFixed(gap < 10 ? 1 : 0)} m away, ${level ? (s.id === 'hls' ? 'lined up' : 'level') : `${Math.abs(off).toFixed(0)} m ${s.id === 'hls' ? (off < 0 ? 'behind' : 'ahead') : off < 0 ? 'too low' : 'too high'}`}`)
     $('miss').classList.toggle('good', s.docked > 0 || level)
   } else if (burn) {
     const off = s.impact, far = Math.abs(off)

@@ -1,8 +1,8 @@
-// Starship HLS and the fuel depot, from SpaceX's renders. Heights are metres above the skirt.
+// Starship HLS and its tanker, from SpaceX's renders. Heights are metres above the skirt.
 import * as THREE from 'three'
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { add, addEngines, box, dark, engineBay, engineLayout, lathe, SHIP_EXIT, shipHull, tube } from './rockets.ts'
+import { add, addEngines, box, buildShip, dark, DROGUES, engineBay, engineLayout, lathe, SHIP_EXIT, shipHull, tube } from './rockets.ts'
 import { deg, VEHICLES } from './vehicles.ts'
 
 const close = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } // for sheets that lie flush on the hull
@@ -11,6 +11,7 @@ const line = new THREE.MeshStandardMaterial({ color: 0x9a9da0, roughness: 0.6, .
 const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.35, 1.1), ...close })
 const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1.5, 2.4) })
 const cabin = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.08, 0.98, 0.8) })
+const rod = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.35, metalness: 0.6 })
 const strut = new THREE.MeshStandardMaterial({ color: 0x54575c, roughness: 0.5, metalness: 0.35 })
 const black = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.6, metalness: 0.05 })
 const inside = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }) // walls of the openings, darker deeper in
@@ -111,10 +112,6 @@ function belt(from: number, to: number, holes: Hole[], start = 0, stop = 360) {
   return { skin, walls: cut.map((c) => c.walls), ends: cut.map((c) => c.end) }
 }
 
-/** The depot's round docking sockets: two pairs on the side that faces the other ship, `side` degrees around. */
-const SOCKET = { low: 8.9, high: 40.3, spread: 34 }
-const sockets = (side: number): Hole[] => [-1, 1].map((k) => ({ angle: side + k * SOCKET.spread, cell: 9, w: 0.3, h: 0.3, square: 2, deep: 0.35, rise: 0, shade: [0.35, 0.02] }))
-
 /** The outline of a door, flush with the hull. */
 const outline = (low: number, high: number, angle: number, wide: number) => [
   ...[low, high].map((y) => sheet(y, y + 0.035, angle, wide, 0.008)), ...[-1, 1].map((side) => sheet(low, high, angle + (side * wide) / 2, 0.45, 0.008)),
@@ -136,7 +133,7 @@ function picture(wide: number, high: number, draw: (c: CanvasRenderingContext2D)
 }
 
 const QUARTER = (Math.PI / 2) * 4.5 // metres around the hull
-let skins: Record<'foot' | 'depotFoot' | 'hatch' | 'mark' | 'beam', THREE.Material> | null = null
+let skins: Record<'foot' | 'hatch' | 'mark' | 'beam', THREE.Material> | null = null
 function makeSkins() {
   /** The black foot, with one tall panel in each `wide` metres of it. */
   const footing = (wide: number, ring: number, top: number, high: number, low: number) => {
@@ -204,7 +201,7 @@ function makeSkins() {
   const clear = { transparent: true, depthWrite: false, ...close }
   const flat = (map: THREE.Texture, more: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ map, roughness: 0.6, metalness: 0.05, ...more })
   return {
-    foot: flat(footing(QUARTER, 1.55, 7.95, 1.03, 1.65), clear), depotFoot: flat(footing(2 * QUARTER, 2.1, 6.9, 0.8, 1.9), clear), hatch: flat(hatch, close), mark: flat(mark, clear),
+    foot: flat(footing(QUARTER, 1.55, 7.95, 1.03, 1.65), clear), hatch: flat(hatch, close), mark: flat(mark, clear),
     beam: new THREE.MeshBasicMaterial({ map: beam, color: 0xfff6e6, transparent: true, opacity: 0.55, depthWrite: false, ...close }),
   }
 }
@@ -368,35 +365,36 @@ export function buildLander(group: THREE.Group, r: number, L: number): (open: nu
   }
 }
 
-/** The fuel depot, from SpaceX's render: a longer ship, all white, with no flaps or tiles, that stays in orbit. Its origin is the foot of the hull.
- * `dock` slides the docking frame out: 0 inside the hull, 1 touching the lander. */
-export function buildDepot(r: number) {
+/** The tanker, as in SpaceX's film of refuelling in orbit: a Starship with no windows. Its steel side, -x, faces the lander. */
+export function buildTanker(r: number) {
   const group = new THREE.Group()
-  const skin = (skins ??= makeSkins())
-  const LONGER = 5.4, FACE = 270 // metres of extra tank, and the side that meets the lander
-  const low = belt(SOCKET.low - 0.4, SOCKET.low + 0.4, sockets(FACE)), high = belt(SOCKET.high - LONGER - 0.4, SOCKET.high - LONGER + 0.4, sockets(FACE))
-  const around = (from: number, to: number) => sheet(from, to, 0, 360)
-  add(group, mergeGeometries([around(0, 8.51), ...low.skin, around(9.29, 30)]), paint)
-  add(group, mergeGeometries([around(30 - LONGER, 34.51), ...high.skin, around(35.29, 38.01)]), paint, 0, LONGER)
-  add(group, lathe(shipHull(38, 52)), paint, 0, LONGER)
-  add(group, mergeGeometries([...low.walls, ...high.walls.map((g) => g.translate(0, LONGER, 0))]), inside)
-  add(group, mergeGeometries([...low.ends, ...high.ends.map((g) => g.translate(0, LONGER, 0))]), new THREE.MeshBasicMaterial({ color: 0x030304 }))
-  add(group, mergeGeometries([FACE - 48, FACE + 48, FACE + 132, FACE + 228].flatMap((a) => outline(36.6, 38.1, a, 42))), line, 0, LONGER)
-  add(group, sheet(0, 8, FACE, 360, 0.012), skin.depotFoot)
-  engineBay(group, r, 0, 3.4, 12)
-  addEngines(group, 'raptor', engineLayout('hls').slice(0, 3), SHIP_EXIT)
-  addEngines(group, 'raptorVacuum', engineLayout('hls').slice(3), 0.05)
+  for (const { mesh, side } of buildShip(group, r, 0).flaps) mesh.rotation.y = -side * (Math.PI / 2 + 0.15)
+  return group
+}
 
-  // Docking frame: a probe from each socket toward the lander, and two long rails between the ships
-  const reach = Math.sin((90 - SOCKET.spread) * deg) * r, side = Math.cos((90 - SOCKET.spread) * deg) * r
-  const frame = [-1, 1].flatMap((k) => [
-    ...[SOCKET.low, SOCKET.high].flatMap((y) => [
-      tube(0.11, 2.9, 0.11, 12).rotateZ(Math.PI / 2).translate(-reach - 1.25, y, k * side),
-      tube(0.12, 0.35, 0.2, 16).rotateZ(Math.PI / 2).translate(-reach - 2.75, y, k * side),
-    ]),
-    tube(0.09, SOCKET.high - SOCKET.low, 0.09, 10).translate(-r - 0.75, (SOCKET.low + SOCKET.high) / 2, k * side),
-  ])
-  frame.push(...[SOCKET.low, SOCKET.high].map((y) => tube(0.08, 2 * side, 0.08, 10).rotateX(Math.PI / 2).translate(-r - 0.75, y, 0)))
-  const slide = add(group, mergeGeometries(frame), dark)
-  return { group, dock: (out: number) => { slide.position.x = (1 - out) * 3.1; slide.visible = out > 0 } }
+/** The lander's four struts, that swing out of its +x side and into the tanker's cones. `apart` is the distance between the ships' middles then.
+ * Returns what moves them: 0 along the hull and hidden, 1 straight out. */
+export function buildStruts(r: number, apart: number) {
+  const group = new THREE.Group()
+  const arms = DROGUES.flatMap(([angle, y]) => [-1, 1].map((side) => {
+    const x = Math.cos(angle * deg) * r, z = side * Math.sin(angle * deg) * r
+    const long = apart - 2 * x - 0.25 // ends inside the cone
+    add(group, new ConvexGeometry([ // the cover over the hinge
+      ...[-0.42, 0.42].flatMap((dy) => [-0.4, 0.4].map((dz) => new THREE.Vector3(x - 0.45, y + dy, z + dz))), new THREE.Vector3(x + 0.5, y - 0.2, z), new THREE.Vector3(x + 0.5, y + 0.2, z),
+    ]), rod)
+    const arm = new THREE.Group()
+    arm.position.set(x, y, z)
+    group.add(arm)
+    const along = (thin: number, thick: number, from: number, to: number) => tube(thin, to - from, thick, 14).translate(0, (from + to) / 2, 0)
+    add(arm, mergeGeometries([along(0.13, 0.13, 0, long * 0.55), along(0.17, 0.17, long * 0.5, long * 0.57), along(0.085, 0.085, long * 0.55, long - 0.2), along(0.03, 0.13, long - 0.25, long)]), rod)
+    add(arm, bar([0, 0.1, -side * 0.36], [0, long * 0.72, -side * 0.1], 0.07), rod) // the thin brace beside it
+    return arm
+  }))
+  return {
+    group,
+    swing(out: number) {
+      group.visible = out > 0
+      for (const arm of arms) arm.rotation.z = -Math.PI + (out * Math.PI) / 2 // from pointing at the engines to pointing at the tanker
+    },
+  }
 }

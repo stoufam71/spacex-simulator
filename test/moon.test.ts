@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fly, startOf } from '../src/guidance.ts'
 import { fromDepot, orbitOf } from '../src/moon.ts'
-import { DT, LEGS, ORBIT_SPEED, step, timeWarp, type Input, type Leg, type State } from '../src/sim.ts'
+import { DT, LEGS, step, timeWarp, type Input, type Leg, type State } from '../src/sim.ts'
 import { deg, VEHICLES } from '../src/vehicles.ts'
 
 const idle: Input = { steer: 0, throttle: 0, engine: false }
@@ -43,27 +43,27 @@ test('moon: a short flight takes less time', () => {
   assert.ok(short < 0.75 * normal, `${short} of ${normal} s`)
 })
 
-test('refuel: bumping the depot hard is a crash, off centre pushes the ship back', () => {
+test('refuel: bumping the tanker hard is a crash, off centre pushes the ship back', () => {
   const at = (closing: number, off: number, assisted = false) => {
     const s = start('refuel', assisted)
-    Object.assign(s, { x: s.depot!.x - 12, y: s.depot!.y + off, vx: ORBIT_SPEED + closing })
+    Object.assign(s, { x: s.depot!.x + off, y: s.depot!.y + 12, vy: -closing })
     return s
   }
-  assert.equal(hold(at(2, 0), idle, 10).result?.title, 'Hit the depot')
+  assert.equal(hold(at(2, 0), idle, 10).result?.title, 'Hit the tanker')
   const s = hold(at(0.5, 4), idle, 10)
   assert.equal(s.result, null)
   assert.equal(s.docked, 0)
-  assert.ok(s.vx < ORBIT_SPEED && fromDepot(s).gap > 0)
+  assert.ok(s.vy > 0 && fromDepot(s).gap > 0)
   assert.ok(hold(at(0.5, 0), idle, 10).docked > 0)
 })
 
-test('refuel: manual drifts on, assisted stops by itself and never hits the depot hard', () => {
-  assert.equal(hold(start('refuel', false), { ...idle, steer: -1 }).result?.title, 'Lost the depot')
-  const s = hold(start('refuel'), { ...idle, steer: 1 }, 10)
+test('refuel: manual drifts on, assisted stops by itself and never hits the tanker hard', () => {
+  assert.equal(hold(start('refuel', false), { ...idle, throttle: 1 }).result?.title, 'Lost the tanker')
+  const s = hold(start('refuel'), { ...idle, throttle: -1 }, 10)
   hold(s, idle, 30)
-  assert.ok(Math.abs(s.vx - ORBIT_SPEED) < 0.05)
-  s.y = s.depot!.y
-  hold(s, { ...idle, steer: 1 }, 200)
+  assert.ok(Math.abs(s.vy) < 0.05)
+  s.x = s.depot!.x
+  hold(s, { ...idle, throttle: -1 }, 200)
   assert.ok(s.result === null && s.phase === 'tli', `${s.phase} ${s.result?.title}`)
 })
 
