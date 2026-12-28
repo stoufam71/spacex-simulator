@@ -70,8 +70,10 @@ export interface State {
   pathError: number // summed ascent tilt error, rad·s
   stress: number // 0..1, breaks at 1
   door: number // satellite door, or Dragon's nose cap: 0 closed, 1 open
-  pairs: number // satellite pairs still aboard
-  lost: number // pairs that hit the door
+  sats: number // satellites still aboard
+  lost: number // satellites that hit the door
+  burned: number // released toward the Earth: they fall and burn up
+  gone: number // released toward space: they leave the Earth
   sinceRelease: number // seconds
   burnMiss: number // metres the deorbit burn aimed beside the tower
   orbitError: number // metres the climb ended above or below the planned orbit
@@ -110,13 +112,13 @@ const CLIMB_G = 35 // m/s², the engines throttle back by themselves to stay bel
 const DEORBIT = 100 // m/s to brake for a landing at the tower
 export const DEORBIT_REACH = 4_000 // metres the landing point moves for each m/s
 export const DEORBIT_TOLERANCE = 15_000
-export const PAIRS = 12
+export const SATS = 24 // as on Flight 16
 const BREAKUP = 4 // seconds a failed rocket holds together
-export const DEPLOY_TILT = 0 // upright, engines toward the Earth, as filmed on Flights 14 and 15. The satellites leave sideways
+export const DEPLOY_TILT = 0 // upright, engines toward the Earth, as filmed on Flights 14 and 15. The satellites leave sideways, one by one
+const AIMED = 30 * deg // the door points this far up or down before a satellite leaves its orbit. A real push is far too weak for that
 const ALIGNED = 5 * deg
-const RELEASE_TIME = 3 // seconds between pairs
-const RELEASE_KICK = 0.05 // rad/s each pair turns the ship by as it leaves
-export const SAFE_SPIN = 0.03 // rad/s, a pair hits the door above this
+const RELEASE_TIME = 2 // seconds between satellites
+export const SAFE_SPIN = 0.03 // rad/s, a satellite hits the door above this
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 export const airDensity = (y: number) => 1.225 * Math.exp(-Math.max(0, y) / 7600)
@@ -159,7 +161,7 @@ export function onPad(id: VehicleId, part: Part, assisted: boolean): State {
     x: 0, y: v.launchBase + v.ref, vx: 0, vy: 0, tilt: 0, spin: 0, rcs: 0, fins: 0, hold: 0,
     prop: v.prop, on: false, throttle: 1, power: 0, engines: v.engines.ascent, auto: false, hovering: false,
     upper: null, impact: 0, impactAge: 0, pathError: 0, stress: 0, result: null,
-    door: 0, pairs: 0, lost: 0, sinceRelease: 0, burnMiss: 0, orbitError: 0,
+    door: 0, sats: 0, lost: 0, burned: 0, gone: 0, sinceRelease: 0, burnMiss: 0, orbitError: 0,
     depot: null, docked: 0, dockSpeed: 0, pushX: 0, pushY: 0, moonMiss: 0, lowPoint: 0,
     trunk: false, chutes: 0, chuteAge: 0, drogueAt: 0, mainsAt: 0, failAt: part === 'escape' ? 60 : Infinity, broken: 0, escaped: false, reaction: 0,
   }
@@ -218,7 +220,7 @@ export function onOrbit(assisted: boolean): State {
   const s = onPad('ship', 'launch', assisted)
   return Object.assign(s, {
     phase: 'orbit', t: ORBIT_START, x: 300_000, y: ORBIT_HEIGHT, vx: ORBIT_SPEED, tilt: 90 * deg, hold: 90 * deg,
-    prop: ORBIT_PROP, impact: orbitImpact(ORBIT_SPEED), pairs: PAIRS, sinceRelease: RELEASE_TIME,
+    prop: ORBIT_PROP, impact: orbitImpact(ORBIT_SPEED), sats: SATS, sinceRelease: RELEASE_TIME,
   })
 }
 
@@ -233,7 +235,9 @@ export const legOf = (s: State): Leg =>
 export const inOrbit = (s: State) => s.phase === 'orbit' || s.phase === 'deploy' || s.phase === 'deorbit'
 const orbitImpact = (vx: number) => VEHICLES.ship.target.x + (vx - ORBIT_SPEED + DEORBIT) * DEORBIT_REACH
 export const linedUp = (s: State) => Math.abs(s.tilt - DEPLOY_TILT) < ALIGNED && Math.abs(s.spin) < SAFE_SPIN
-export const pairReady = (s: State) => s.door === 1 && s.pairs > 0 && s.sinceRelease >= RELEASE_TIME
+/** Where a satellite goes if it is released now. The door is on the ship's west side when it stands upright. */
+export const aimOf = (s: State) => Math.sin(s.tilt) > Math.sin(AIMED) ? 'space' : Math.sin(s.tilt) < -Math.sin(AIMED) ? 'earth' : 'orbit'
+export const satReady = (s: State) => s.door === 1 && s.sats > 0 && s.sinceRelease >= RELEASE_TIME
 
 /** Height of the upper stage's engine exits above the base of the stack. */
 export const upperBase = (id: VehicleId) => VEHICLES[id].length - (id === 'falcon' ? 3 : 0)
@@ -245,21 +249,23 @@ function climbOn(s: State) {
   const along = upperBase(s.id) - VEHICLES[s.id].ref + VEHICLES[id].ref
   Object.assign(s, {
     id, x: u.x + Math.sin(u.tilt) * along, y: u.y + Math.cos(u.tilt) * along, vx: u.vx, vy: u.vy, tilt: u.tilt, hold: u.tilt, upper: null,
-    prop: id === 'upper' ? VEHICLES.upper.prop : CLIMB_PROP, on: true, throttle: 1, power: id === 'upper' ? 0 : 1, pairs: id === 'ship' ? PAIRS : 0, sinceRelease: RELEASE_TIME,
+    prop: id === 'upper' ? VEHICLES.upper.prop : CLIMB_PROP, on: true, throttle: 1, power: id === 'upper' ? 0 : 1, sats: id === 'ship' ? SATS : 0, sinceRelease: RELEASE_TIME,
   })
   enter(s, 'climb')
 }
 
-/** The one key in orbit: opens the door, releases a pair, then works the engine. */
+/** The one key in orbit: opens the door, releases a satellite, then works the engine. */
 function orbitKey(s: State) {
   if (s.phase === 'orbit') {
     if (linedUp(s)) enter(s, 'deploy')
   } else if (s.phase === 'deploy') {
-    if (!pairReady(s)) return
+    if (!satReady(s)) return
+    const aim = aimOf(s)
     if (Math.abs(s.spin) > SAFE_SPIN) s.lost++
-    s.pairs--
+    else if (aim === 'earth') s.burned++
+    else if (aim === 'space') s.gone++
+    s.sats--
     s.sinceRelease = 0
-    s.spin += RELEASE_KICK
   } else if (s.door === 0 && (s.on || s.prop > 0)) s.on = !s.on
 }
 
@@ -461,7 +467,7 @@ export function step(s: State, input: Input, dt = DT) {
       if (s.phase === 'landing' && s.on) s.hold = 0
       else if (falling) s.hold = bellyFirst(s)
       else if (inOrbit(s)) { // let go near the marker, and it settles there
-        const marker = s.phase === 'deorbit' ? Math.sign(s.hold) * 90 * deg : DEPLOY_TILT
+        const marker = s.phase === 'deorbit' ? Math.sign(s.hold) * 90 * deg : s.phase === 'deploy' ? Math.round(s.hold / (90 * deg)) * 90 * deg : DEPLOY_TILT // with the door open the player may aim it up or down
         if (Math.abs(s.hold - marker) < 45 * deg) s.hold = marker
       }
       want = clamp(1.6 * (s.hold - s.tilt), -rate, rate)
@@ -529,7 +535,7 @@ function progress(s: State, v: Vehicle, dt: number) {
   s.door = clamp(s.door + (s.phase === 'deploy' ? dt : -dt) / 2.5, 0, 1)
   s.sinceRelease += dt
   if (s.phase === 'deploy') {
-    if (s.pairs === 0 && s.sinceRelease > RELEASE_TIME) enter(s, 'deorbit')
+    if (s.sats === 0 && s.sinceRelease > RELEASE_TIME) enter(s, 'deorbit')
   } else if (s.phase === 'deorbit') {
     const miss = orbitImpact(s.vx) - v.target.x
     if (!s.on && s.power < 0.05 && Math.abs(miss) < DEORBIT_TOLERANCE) {
@@ -576,8 +582,10 @@ function progress(s: State, v: Vehicle, dt: number) {
   } else if (s.phase === 'descent' && base < v.landingAltitude) enter(s, 'landing')
 }
 
+/** Satellites released into the right orbit. */
+export const inPlace = (s: State) => SATS - s.sats - s.lost - s.burned - s.gone
 const satelliteLine = (s: State): ScoreLine =>
-  ({ label: 'Satellites released', value: `${2 * (PAIRS - s.lost)} of ${2 * PAIRS}`, points: 1 - s.lost / PAIRS })
+  ({ label: 'Satellites in orbit', value: `${inPlace(s)} of ${SATS}`, points: inPlace(s) / SATS })
 export const orbitLine = (s: State): ScoreLine =>
   ({ label: 'Orbit height', value: `${(s.orbitError / 1000).toFixed(1)} km off`, points: points(s.orbitError, 3_000, 60_000) })
 export const burnLine = (s: State): ScoreLine =>
@@ -607,9 +615,9 @@ function finishLeg(s: State, v: Vehicle) {
     ])
   } else if (s.from === 'satellites') {
     const time = s.t - ORBIT_START
-    succeed(s, 'Satellites released', 'They open their solar arrays and climb by themselves.', [
+    succeed(s, 'Satellites released', inPlace(s) ? 'Those in orbit open their solar arrays and climb by themselves.' : 'None of them stayed in orbit.', [
       satelliteLine(s),
-      { label: 'Time', value: `${time.toFixed(0)} s`, points: points(time, 60, 180) },
+      { label: 'Time', value: `${time.toFixed(0)} s`, points: points(time, 75, 195) },
     ])
   } else if (s.from === 'deorbit') succeed(s, 'On the way home', 'Starship will meet the air half an orbit from here.', [burnLine(s)])
   else if (s.from === 'entry') succeed(s, 'Through the heat', 'The worst of the re-entry is over.', [aim(300, 6_000)])

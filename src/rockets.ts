@@ -463,11 +463,8 @@ export function buildShip(group: THREE.Group, r: number, L: number): Ship {
   add(group, mergeGeometries([barrel(0, low), barrel(high, NOSE), barrel(low, high, west + SLOT.half, Math.PI * 2 - 2 * SLOT.half)]), ship, 0, L)
   add(group, new THREE.CylinderGeometry(r - 0.12, r - 0.12, 3, 48), bayInside, 0, L + SLOT.y)
   const door = add(group, barrel(low - 0.05, high + 0.05, west - SLOT.half - 0.03, 2 * SLOT.half + 0.06, r - 0.05), ship, 0, L)
-  const load = new THREE.Group() // the next two satellites
-  load.position.y = L + SLOT.y
-  for (const y of [-0.24, 0.24]) add(load, satelliteBody, satelliteSkin, 0, y)
+  const load = add(group, satelliteBody, satelliteSkin, 0, L + SLOT.y) // the next satellite
   load.visible = false
-  group.add(load)
   add(group, lathe(hull(NOSE, 51)), ship, 0, L) // tiles cover the tip
   // The tiles reach past the sides, further round on the nose, and cover the whole tip
   const rings = [39.45, 44, 46.4, 48, 49.2, 50.1, 50.9] // fewer tiles go around each ring than the one below
@@ -819,7 +816,7 @@ export function buildRocket(id: VehicleId, load?: Top): Rocket {
       // Folded back on the way up and for the catch, spread and working during the fall.
       if (ship) {
         ship.door.position.y = -1.65 * s.door // slides down inside the hull
-        ship.load.visible = s.door > 0 && s.pairs > 0 && s.sinceRelease > 2.6
+        ship.load.visible = s.door > 0 && s.sats > 0 && s.sinceRelease > 1.6
       }
       const falling = s.id === 'ship' && !s.on && !s.result && !inOrbit(s) && s.phase !== 'climb'
       spread = dt === 0 ? +falling : spread + (+falling - spread) * (1 - Math.exp(-dt * 3))

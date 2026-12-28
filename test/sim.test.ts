@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { fly, guide, pilot, startOf } from '../src/guidance.ts'
-import { canSeparate, DEORBIT_TOLERANCE, DT, dynamicPressure, legOf, LEGS, PAIRS, step, timeWarp, upperPower, type Input, type Leg, type Part, type State } from '../src/sim.ts'
+import { canSeparate, DEORBIT_TOLERANCE, DT, dynamicPressure, legOf, inPlace, LEGS, SATS, step, timeWarp, upperPower, type Input, type Leg, type Part, type State } from '../src/sim.ts'
 import { deg, VEHICLES, type VehicleId } from '../src/vehicles.ts'
 
 const vehicles: VehicleId[] = ['falcon', 'starship']
@@ -20,7 +20,7 @@ describe('the scripted pilot succeeds from every leg', { concurrency: true }, ()
       if (only) assert.equal(leg, from, 'it ended with the leg')
       else assert.deepEqual([...legs], LEGS[part].slice(LEGS[part].indexOf(from)))
       const labels = s.result.lines.map((l) => l.label) // only what was flown counts
-      if (!only) assert.equal(labels.includes('Satellites released'), legs.has('satellites'))
+      if (!only) assert.equal(labels.includes('Satellites in orbit'), legs.has('satellites'))
     })
 })
 
@@ -250,7 +250,7 @@ for (const assisted of [true, false]) for (const auto of [true, false])
     assert.ok(s.result?.ok, `${s.result?.title}: ${s.result?.reason}`)
     assert.deepEqual([...phases], ['orbit', 'deploy', 'deorbit', 'descent', 'landing'])
     assert.equal(s.lost, 0)
-    assert.equal(s.result.lines.find((l) => l.label === 'Satellites released')?.value, '24 of 24')
+    assert.equal(s.result.lines.find((l) => l.label === 'Satellites in orbit')?.value, '24 of 24')
   })
 
 test('deploy: the door only opens when the ship is lined up', () => {
@@ -259,23 +259,41 @@ test('deploy: the door only opens when the ship is lined up', () => {
   assert.equal(s.phase, 'orbit')
 })
 
-test('deploy: a pair released while the ship turns too fast is lost', () => {
+test('deploy: satellites leave one at a time and do not push the ship', () => {
   const s = fly(startOf('ship', 'launch', false, 'satellites'), (s) => s.door === 1)
+  const { spin } = s
   step(s, space)
-  assert.deepEqual([s.pairs, s.lost], [PAIRS - 1, 0])
+  assert.deepEqual([s.sats, s.lost], [SATS - 1, 0])
+  assert.ok(Math.abs(s.spin - spin) < 1e-3)
+  step(s, idle)
   step(s, space)
-  assert.equal(s.pairs, PAIRS - 1, 'the next pair needs time to move up')
-  for (let i = 0; i < 3.1 / DT; i++) step(s, idle) // nobody stops the turn
-  step(s, space)
-  assert.deepEqual([s.pairs, s.lost], [PAIRS - 2, 1])
-  fly(s)
-  assert.equal(s.result?.lines.find((l) => l.label === 'Satellites released')?.value, '22 of 24')
+  assert.equal(s.sats, SATS - 1, 'the next one needs time to move up')
 })
 
-test('deploy: assisted stops the turn after each pair by itself', () => {
+test('deploy: the way the door points decides where a satellite goes', () => {
+  const release = (tilt: number, spin = 0) => {
+    const s = fly(startOf('ship', 'launch', true, 'satellites'), (s) => s.door === 1)
+    Object.assign(s, { tilt: (tilt * Math.PI) / 180, hold: (tilt * Math.PI) / 180, spin })
+    step(s, space)
+    return [inPlace(s), s.burned, s.gone, s.lost]
+  }
+  assert.deepEqual(release(0), [1, 0, 0, 0])
+  assert.deepEqual(release(20), [1, 0, 0, 0])
+  assert.deepEqual(release(-90), [0, 1, 0, 0], 'toward the Earth it burns up')
+  assert.deepEqual(release(90), [0, 0, 1, 0], 'toward space it leaves')
+  assert.deepEqual(release(-90, 0.2), [0, 0, 0, 1], 'turning too fast, it hits the door')
+})
+
+test('deploy: assisted holds the ship where the player aims it', () => {
   const s = fly(startOf('ship', 'launch', true, 'satellites'), (s) => s.door === 1)
-  while (s.phase === 'deploy') step(s, space)
-  assert.equal(s.lost, 0)
+  while (s.tilt > -Math.PI / 2) step(s, { ...idle, steer: -1 })
+  for (let i = 0; i < 15 / DT; i++) step(s, idle)
+  assert.ok(Math.abs(s.tilt + Math.PI / 2) < 0.03 && Math.abs(s.spin) < 0.01, `${s.tilt}`)
+  step(s, space)
+  assert.equal(s.burned, 1)
+  fly(s) // the autopilot turns back upright before it goes on
+  assert.equal(s.burned, 1)
+  assert.equal(s.result?.lines.find((l) => l.label === 'Satellites in orbit')?.value, `${SATS - 1} of ${SATS}`)
 })
 
 test('deploy: a poor burn starts the re-entry off course, too much or too little keeps the ship in orbit', () => {

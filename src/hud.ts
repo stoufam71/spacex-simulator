@@ -1,7 +1,7 @@
 import { guide } from './guidance.ts'
 import { engineLayout } from './rockets.ts'
 import { closing, fromDepot, inLowOrbit, LOW, MOON_TOLERANCE, orbitOf, portOf } from './moon.ts'
-import { baseY, CLIMB_PROP, legOf, LEGS, missLimit, ORBIT_SPEED, PAIRS, returning, speed, type Leg, type State } from './sim.ts'
+import { baseY, CLIMB_PROP, legOf, LEGS, inPlace, missLimit, ORBIT_SPEED, SATS, returning, speed, type Leg, type State } from './sim.ts'
 import { COAST_X, VEHICLES } from './vehicles.ts'
 
 export const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T
@@ -111,8 +111,8 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
     text('miss', `${Math.floor((100 * s.vx) / ORBIT_SPEED)}% reached`)
     $('miss').classList.remove('good')
   } else if (loaded) {
-    text('miss', `${2 * (PAIRS - s.pairs - s.lost)} of ${2 * PAIRS} released${s.lost ? `, ${2 * s.lost} lost` : ''}`)
-    $('miss').classList.toggle('good', s.pairs < PAIRS && !s.lost)
+    text('miss', [`${inPlace(s)} of ${SATS} in orbit`, s.burned && `${s.burned}\u00a0down`, s.gone && `${s.gone}\u00a0away`, s.lost && `${s.lost}\u00a0lost`].filter(Boolean).join(', '))
+    $('miss').classList.toggle('good', inPlace(s) > 0 && inPlace(s) === SATS - s.sats)
   } else if (nearing !== null) {
     const { gap, off } = fromDepot(s)
     const level = Math.abs(off) <= portOf(s).wide

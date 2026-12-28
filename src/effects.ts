@@ -568,45 +568,82 @@ export class Debris {
   }
 }
 
+/** A comet: bright at the head on the left, fading along its tail. */
+const comet = (hot: number, cool: number) => new THREE.ShaderMaterial({
+  uniforms: { uGain: { value: 0 }, uHot: { value: new THREE.Color(hot) }, uCool: { value: new THREE.Color(cool) } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: /* glsl */ `
+    uniform float uGain;
+    uniform vec3 uHot, uCool;
+    varying vec2 vUv;
+    void main() {
+      float across = abs(vUv.y - 0.5) * 2.0 / max(0.05, sqrt(min(1.0, vUv.x * 9.0))); // a round head
+      float tail = pow(max(0.0, 1.0 - vUv.x), 1.8) * smoothstep(0.0, 0.05, vUv.x);
+      float glow = tail * exp(-across * across * (6.0 + 22.0 * vUv.x)) * max(0.0, 1.0 - across);
+      float cover = min(1.0, glow * uGain); // covers what is behind it, or it would pale against the clouds
+      gl_FragColor = vec4(mix(uCool, uHot, smoothstep(0.35, 0.9, glow)) * cover * (1.0 + uGain * glow * 0.5), cover);
+    }`,
+  transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide,
+})
+const cometShape = new THREE.PlaneGeometry(1, 1).translate(0.45, 0, 0)
+// Where a satellite goes once it has left the ship's side: into the chase camera's picture, below the horizon or above it. Seen from the ship, the horizon is 16.5 degrees down.
+const FALL = new THREE.Vector3(-0.2, -0.46, -0.86), LEAVE = new THREE.Vector3(-0.3, -0.2, -0.93)
+const BURN = 9 // seconds after it is free, the air starts to burn it
+
+interface Sent {
+  group: THREE.Group
+  wings: THREE.Object3D[]
+  fate: 'orbit' | 'lost' | 'earth' | 'space'
+  out: number // metres it has slid out of the door
+  age: number // seconds since it is free
+  x: number
+  y: number
+  vx: number
+  vy: number
+  comets: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] // the burning satellite and two pieces of it, or its small engine
+}
+
 /** Satellites on their way out of the ship. Positions are relative to the ship, which moves at 7.7 km/s. */
 export class Satellites {
   readonly group = new THREE.Group()
-  private list: { group: THREE.Group; wings: THREE.Object3D[]; lost: boolean; push: number; side: number; out: number; age: number; x: number; y: number; vx: number; vy: number }[] = []
-  private pairs = 0
-  private lost = 0
-  private speed = 0
+  private list: Sent[] = []
+  private last: State | null = null
+  private basis = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
 
   reset(s: State) {
+    for (const { comets } of this.list) for (const c of comets) c.material.dispose()
     this.group.clear()
     this.list = []
-    this.pairs = s.pairs
-    this.lost = s.lost
-    this.speed = s.vx
+    this.last = { ...s }
   }
 
-  update(s: State, dt: number) {
-    if (s.pairs < this.pairs) for (const side of [-1, 1]) {
+  update(s: State, dt: number, camera: THREE.Camera) {
+    const was = this.last!
+    if (s.sats < was.sats) {
+      const fate = s.lost > was.lost ? 'lost' : s.burned > was.burned ? 'earth' : s.gone > was.gone ? 'space' : 'orbit'
       const { group, wings } = buildSatellite()
-      this.group.add(group)
-      this.list.push({ group, wings, side, lost: s.lost > this.lost, push: 4 + side * 0.3, // fast enough to be clear of the nose when the ship turns around
-         out: 0, age: 0, x: 0, y: 0, vx: 0, vy: 0 })
+      const comets = fate === 'earth' || fate === 'space' ? Array.from({ length: fate === 'earth' ? 3 : 1 }, () => {
+        const c = new THREE.Mesh(cometShape, fate === 'earth' ? comet(0xfff0d0, 0xff4a08) : comet(0xe6f4ff, 0x4aa8ff))
+        c.matrixAutoUpdate = c.frustumCulled = c.visible = false
+        return c
+      }) : []
+      this.group.add(group, ...comets)
+      this.list.push({ group, wings, fate, comets, out: 0, age: 0, x: 0, y: 0, vx: 0, vy: 0 })
     }
-    this.pairs = s.pairs
-    this.lost = s.lost
-    const gained = s.vx - this.speed // the ship brakes, they fly on
-    this.speed = s.vx
+    const gained = s.vx - was.vx // the ship brakes, they fly on
+    this.last = { ...s }
     this.group.visible = inOrbit(s)
     this.group.position.set(s.x, s.y, 0)
-    const sin = Math.sin(s.tilt), cos = Math.cos(s.tilt), above = SLOT.y - VEHICLES.ship.ref
+    const sin = Math.sin(s.tilt), cos = Math.cos(s.tilt), up = SLOT.y - VEHICLES.ship.ref
     for (const a of this.list) {
+      const lost = a.fate === 'lost'
       if (a.age === 0) { // still guided by the ship
-        a.out += a.push * dt
-        const up = above + a.side * 0.24
+        a.out += 4 * dt // fast enough to be clear of the nose when the ship turns around
         a.x = -a.out * cos + up * sin
         a.y = a.out * sin + up * cos
         a.group.rotation.z = -s.tilt
-        if (a.out < (a.lost ? 3.2 : 6.3)) { a.group.position.set(a.x, a.y, 0); continue }
-        const push = a.lost ? 2.2 : a.push, along = a.lost ? 0.9 + a.side * 0.3 : 0.45 + a.side * 0.12 // a little toward the nose: they pass over the ship when it brakes
+        if (a.out < (lost ? 3.2 : 6.3)) { a.group.position.set(a.x, a.y, 0); continue }
+        const push = lost ? 2.2 : 4, along = lost ? 0.9 : 0.45 // a little toward the nose: they pass over the ship when it brakes
         a.vx = -push * cos + along * sin
         a.vy = push * sin + along * cos
       }
@@ -615,8 +652,48 @@ export class Satellites {
       a.x += a.vx * dt
       a.y += a.vy * dt
       a.group.position.set(a.x, a.y, 0)
-      if (a.lost) { a.group.rotation.z += dt * 0.9 * a.side; a.group.rotation.x += dt * 0.6 }
-      else for (const [i, wing] of a.wings.entries()) wing.scale.z = (i ? -1 : 1) * Math.max(0.001, THREE.MathUtils.smoothstep(a.age, 2, 7))
+      if (lost) { a.group.rotation.z += dt * 0.9; a.group.rotation.x += dt * 0.6 }
+      else if (a.fate !== 'earth') for (const [i, wing] of a.wings.entries()) wing.scale.z = (i ? -1 : 1) * Math.max(0.001, THREE.MathUtils.smoothstep(a.age, 2, 7))
+      if (a.fate === 'earth') this.fall(a, dt, camera)
+      else if (a.fate === 'space') this.leave(a, camera)
     }
+  }
+
+  private fall(a: Sent, dt: number, camera: THREE.Camera) {
+    const { smoothstep } = THREE.MathUtils
+    a.group.position.addScaledVector(FALL, 1.1 * a.age ** 3)
+    a.group.rotation.x += dt * 0.25
+    a.group.rotation.z += dt * 0.15
+    const heat = a.age - BURN
+    a.group.position.x -= 0.3 * a.group.position.length() * smoothstep(heat, 0, 10) // the air holds it back
+    const far = a.group.position.distanceTo(camera.position.clone().sub(this.group.position))
+    a.group.visible = heat < 5
+    a.comets.forEach((c, i) => { // it breaks up in the middle of the burn, and the pieces go out one after the other
+      const apart = i && Math.max(0, heat - 3) * 0.006 * far
+      const gain = smoothstep(heat, i ? 3 : 0, i ? 4 : 3) * (1 - smoothstep(heat, 7 - i, 10 - i)) * (i ? 1.6 : 3) * (0.85 + 0.15 * Math.sin(a.age * 31 + i * 2))
+      const at = a.group.position.clone().add(new THREE.Vector3(-apart * i, apart * (i === 1 ? 0.35 : -0.35), 0))
+      this.draw(c, at, camera, far * (i ? 0.13 : 0.26) * smoothstep(heat, 0, 4), far * (i ? 0.012 : 0.026), gain)
+    })
+  }
+
+  private leave(a: Sent, camera: THREE.Camera) {
+    const { smoothstep } = THREE.MathUtils
+    a.group.position.addScaledVector(LEAVE, 0.6 * a.age ** 3)
+    const far = a.group.position.distanceTo(camera.position.clone().sub(this.group.position))
+    a.group.visible = far < 20_000
+    const size = far * (1 - 0.75 * smoothstep(a.age, 6, 26))
+    this.draw(a.comets[0], a.group.position, camera, size * 0.05, size * 0.014, 4 * smoothstep(a.age, 3, 7) * (1 - smoothstep(a.age, 16, 30)))
+  }
+
+  /** Lays a comet's tail to the west, where the satellite came from, with its flat side to the camera. */
+  private draw(c: Sent['comets'][number], at: THREE.Vector3, camera: THREE.Camera, long: number, wide: number, gain: number) {
+    c.visible = gain > 0.01
+    if (!c.visible) return
+    c.material.uniforms.uGain.value = gain
+    const [x, y, z] = this.basis
+    z.copy(camera.position).sub(this.group.position).sub(at).normalize()
+    y.crossVectors(z, x.set(-1, 0.12, 0).normalize()).normalize()
+    z.crossVectors(x, y)
+    c.matrix.makeBasis(x.multiplyScalar(long), y.multiplyScalar(wide), z).setPosition(at)
   }
 }

@@ -358,7 +358,7 @@ export class View {
       falling ? 0.4 * smoothstep(push, 9_000, 60_000) * smoothstep(16_000 - s.y, 0, 4_000) : 0, windX, windY)
     this.smoke.update(moving ? (simDt > 0 ? simDt : dt) : 0, this.camera, sun, moon)
     this.debris.update(moving ? dt : 0)
-    this.satellites.update(s, simDt)
+    this.satellites.update(s, simDt, this.camera)
     this.composer.render(dt)
   }
 

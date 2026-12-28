@@ -285,7 +285,7 @@ function frame(now: number) {
   const warp = () => auto && !short ? 1 : timeWarp(state, short) // autopilot keeps to the chosen speed
   if (playing && !paused.open && !state.result) {
     const separated = state.upper !== null
-    const { pairs, phase, id, trunk, chutes, broken } = state
+    const { sats, phase, id, trunk, chutes, broken } = state
     // Faster means more ordinary frames, not longer ones, so flight and autopilot behave the same at any speed.
     for (let n = 0; n < Number(speeds.value) && !state.result; n++) {
       const time = Math.min(dt, 0.05) * warp() // a long stall slows the game instead of skipping it
@@ -298,7 +298,7 @@ function frame(now: number) {
       }
       passed += time
     }
-    if (state.upper && !separated || state.id !== id || state.pairs < pairs && phase === 'deploy' || state.trunk !== trunk || state.chutes > chutes) sound.clunk()
+    if (state.upper && !separated || state.id !== id || state.sats < sats && phase === 'deploy' || state.trunk !== trunk || state.chutes > chutes) sound.clunk()
     if (state.broken && !broken) sound.explosion()
     if (state.id !== id) resetHud(state)
     if (state.phase !== phase && (state.phase !== 'descent' || phase === 'deorbit') && later(state)) {

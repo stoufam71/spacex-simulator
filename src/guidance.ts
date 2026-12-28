@@ -5,7 +5,7 @@ import { closing, dockInput, fromDepot, guideMoon, onDepot, portOf } from './moo
 import { deg, VEHICLES, type VehicleId } from './vehicles.ts'
 import {
   airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, canSeparate, DT, dynamicPressure, fullThrust, gravity, mass,
-  DEORBIT_REACH, DEORBIT_TOLERANCE, DEPLOY_TILT, EARTH, ORBIT_HEIGHT, ORBIT_SPEED, inOrbit, LEGS, legOf, linedUp, onEntry, onOrbit, onPad, pairReady, pastOrbit, SAFE_SPIN, speed, step, type Input, type Part, type State,
+  DEORBIT_REACH, DEORBIT_TOLERANCE, aimOf, DEPLOY_TILT, EARTH, ORBIT_HEIGHT, ORBIT_SPEED, inOrbit, LEGS, legOf, linedUp, onEntry, onOrbit, onPad, satReady, pastOrbit, SAFE_SPIN, speed, step, type Input, type Part, type State,
 } from './sim.ts'
 
 export interface Guide {
@@ -81,11 +81,11 @@ export function guide(s: State): Guide {
   }
   if (s.phase === 'deploy') {
     g.tilt = DEPLOY_TILT
-    if (s.pairs === 0) g.cue = 'All satellites are out'
+    if (s.sats === 0) g.cue = 'All satellites are out'
     else if (s.door < 1) g.cue = 'Opening the door'
     else if (Math.abs(s.spin) > SAFE_SPIN * 0.8) g.cue = 'Stop the turn first'
-    else if (pairReady(s)) press(true, 'Press Space to release two satellites')
-    else g.cue = 'The next two are moving up'
+    else if (satReady(s)) press(true, aimOf(s) === 'earth' ? 'Press Space: it will fall and burn up' : aimOf(s) === 'space' ? 'Press Space: it will leave the Earth' : 'Press Space to release a satellite')
+    else g.cue = 'Next one coming. Turn to aim up or down'
     return g
   }
 
@@ -261,7 +261,8 @@ export function pilot(s: State): Input {
     const drift = clamp(-0.2 * (s.x - VEHICLES[s.id].target.x), -glideSpeed(s), glideSpeed(s)) // the centre: leaning swings the base about
     steer = Math.abs(drift) > 0.6 && s.vx * Math.sign(drift) < Math.abs(drift) ? Math.sign(drift) : 0
   }
-  return { steer, throttle, engine: g.engine !== s.on }
+  const aside = s.phase === 'deploy' && aimOf(s) !== 'orbit' // a player aimed the door elsewhere: turn back before the next release
+  return { steer, throttle, engine: g.engine !== s.on && !aside }
 }
 
 /** Flies the pilot until `until` is true or the flight ends. Decides 30 times a second, like a quick player. */
