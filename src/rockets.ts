@@ -729,14 +729,19 @@ export function buildRocket(id: VehicleId, load?: Top): Rocket {
       const tank = 9.4, wide = 2.6 // the visible part of the upper stage, and the fairing's radius
       add(upper, tube(r, tank), clean, 0, L + tank / 2)
       addEngines(upper, 'merlinVacuum', [[0, 0]], L - 3)
-      // Fairing, 13.1 m: a curved flare, a straight part and a blunt nose with a grey tip
-      const tip = (from: number): Outline => Array.from({ length: 21 }, (_, i) => {
-        const t = from + (1 - from) * Math.sin((i / 20) * (Math.PI / 2)) // closer together at the tip
-        return [Math.max(0.001, wide * (1 - t * t) ** 0.58), 8.2 + 4.9 * t]
-      })
-      add(upper, lathe([[r, 0], [1.98, 0.18], [2.3, 0.7], [2.52, 1.3], [wide, 1.9], ...tip(0)]), paint, 0, L + tank)
-      add(upper, lathe(tip(0.93)), new THREE.MeshStandardMaterial({ color: 0x5a5e62, roughness: 0.6 }), 0, L + tank + 0.015)
-      add(upper, mergeGeometries([-1, 1].map((side) => box(0.03, 6.3, 0.03).translate(0, tank + 5.05, side * wide))), bayPlate, 0, L) // seam between the halves
+      // Fairing, 13.1 m, traced from the picture on SpaceX's Falcon 9 page: a cone, a straight part and a pointed nose with a round tip
+      const curve = [[wide, 7.6], [wide, 7.97], [2.58, 8.36], [2.55, 8.75], [2.42, 9.54], [2.2, 10.32], [1.87, 11.11], [1.39, 11.89], [0.77, 12.67], [0.5, 12.9], [0.26, 13.04], [0.001, 13.1]]
+      const side: Outline = [[r, 0], [2.52, 1.16], [2.58, 1.28], [wide, 1.44], ...new THREE.CatmullRomCurve3(curve.map(([x, y]) => new THREE.Vector3(x, y, 0))).getPoints(48).map(({ x, y }): [number, number] => [Math.max(0.001, x), y])]
+      const seam = side.map(([x, y]) => new THREE.Vector2(x + 0.006, y))
+      const around = (geometry: THREE.BufferGeometry, up: number, degrees: number, out = wide) => geometry.translate(0, up, out).rotateY(degrees * deg) // from the raceway's side
+      // Latches over the seam between the halves: height, distance from the axis, slope of the wall
+      const latches = [[1.25, 2.55, 0.3], [3.75, wide, 0], [5.95, wide, 0], [7.9, wide, 0], [9.6, 2.4, -0.27], [11.2, 1.82, -0.54]]
+        .flatMap(([up, out, lean]) => [90, -90].map((a) => around(new THREE.SphereGeometry(1, 16, 10).scale(0.32, 0.32, 0.03).rotateX(lean), up, a, out)))
+      const blocks = [70, 25, -25, -70, 110, 155, -155, -110].map((a) => around(box(0.31, 0.3, 0.14).rotateX(0.2), 2.4, a))
+      add(upper, mergeGeometries([lathe(side), ...latches, ...blocks]), paint, 0, L + tank)
+      const door = new THREE.CatmullRomCurve3(Array.from({ length: 24 }, (_, i) => new THREE.Vector3(0, 2.12 + 0.41 * Math.sin(i * 15 * deg), wide + 0.002).applyAxisAngle(new THREE.Vector3(0, 1, 0), 47 * deg + (0.41 / wide) * Math.cos(i * 15 * deg))), true)
+      add(upper, mergeGeometries([...[90, -90].map((a) => new THREE.LatheGeometry(seam, 1, a * deg - 0.005, 0.01)), new THREE.TubeGeometry(door, 48, 0.008, 4, true)]), bayPlate, 0, L + tank)
+      add(upper, mergeGeometries([...[3, 3.36].map((up) => around(new THREE.CircleGeometry(0.1, 20), up, 13, wide + 0.008)), new THREE.TorusGeometry(r + 0.01, 0.035, 6, 64).rotateX(Math.PI / 2)]), dark, 0, L + tank)
       add(upper, mergeGeometries(pushers(0.1, 0.75)), paint, 0, L)
     }
   } else if (id === 'hls') {
