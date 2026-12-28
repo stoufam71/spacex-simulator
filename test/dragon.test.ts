@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fly, startOf } from '../src/guidance.ts'
 import { DT, LEGS, onPad, ORBIT_SPEED, step, timeWarp, type Input, type Leg, type State } from '../src/sim.ts'
-import type { VehicleId } from '../src/vehicles.ts'
+import { VEHICLES, type VehicleId } from '../src/vehicles.ts'
 
 const idle: Input = { steer: 0, throttle: 0, engine: false }
 const space: Input = { ...idle, engine: true }
@@ -141,4 +141,24 @@ test('escape: not for Cargo, not for the booster mission, not after separation',
 test('escape: doing nothing after the failure loses the crew', () => {
   const s = fly(startOf('falcon', 'escape', true), (s) => s.broken > 0)
   assert.equal(hold(s, space).result?.title, 'Too late to escape')
+})
+
+test('small thrusters: the gas pushes and turns Dragon the way the game moves it', async () => {
+  const canvas = { getContext: () => new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true }) }
+  Object.assign(globalThis, { document: { createElement: () => canvas } }) // the models paint their textures while loading
+  const { brakeNozzles, drift, turning } = await import('../src/capsule.ts')
+  const sum = (places: ReturnType<typeof brakeNozzles>) => places.reduce((all, { at, way }) => {
+    const x = -way.x, y = -way.y // the push is opposite to the gas
+    return { x: all.x + x, y: all.y + y, z: all.z - way.z, turn: all.turn + (at.y - VEHICLES.dragon.ref) * x - at.x * y } // clockwise is positive
+  }, { x: 0, y: 0, z: 0, turn: 0 })
+  // Nose to the east: its nose (+y) points east, its side (+x) points down.
+  const { east, west, up, down } = drift()
+  assert.ok(sum(east).y > 1)
+  assert.ok(sum(west).y < -1)
+  assert.ok(sum(up).x < -0.5)
+  assert.ok(sum(down).x > 0.5)
+  const [toEast, toWest] = turning().map(sum)
+  assert.ok(toEast.turn > 1, `${toEast.turn}`)
+  assert.ok(toWest.turn < -1, `${toWest.turn}`)
+  for (const { z } of [east, west, up, down].map(sum)) assert.ok(Math.abs(z) < 0.1, `${z}`)
 })

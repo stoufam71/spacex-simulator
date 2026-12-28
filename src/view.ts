@@ -5,7 +5,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { Debris, Jets, Nozzles, Plasma, Plume, Satellites, Smoke, Wake } from './effects.ts'
-import { brakeNozzles, buildStation, drift, escapeNozzles } from './capsule.ts'
+import { brakeNozzles, buildStation, drift, escapeNozzles, turning } from './capsule.ts'
 import { ON_TOP } from './dragon.ts'
 import type { Hangar } from './hangar.ts'
 import { $ } from './hud.ts'
@@ -61,7 +61,7 @@ export class View {
   private thrusters = Object.entries(pushers(VEHICLES.hls.radius)).map(([way, places]) => ({ way, jets: new Nozzles(this.noise, places, 7, new THREE.Color(0.75, 0.8, 0.9)) }))
   private station: THREE.Group | null = null
   private phase: State['phase'] = 'pad'
-  private models = new Map<ModelId, { rocket: Rocket; site: Site; plume: Plume; upperPlume: Plume; jets: Jets; plasma: Plasma; wake: Wake; capsule?: { escape: Nozzles; brake: Nozzles; drift: { way: string; jets: Nozzles }[] } }>()
+  private models = new Map<ModelId, { rocket: Rocket; site: Site; plume: Plume; upperPlume: Plume; jets: Jets; plasma: Plasma; wake: Wake; capsule?: { escape: Nozzles; brake: Nozzles; drift: { way: string; jets: Nozzles }[]; turn: Nozzles[] } }>()
   private flash = 0
   private shake = 0
   private time = 0
@@ -191,7 +191,7 @@ export class View {
       rocket.upper.add(upperPlume.group)
       const v = VEHICLES[id]
       const ship = id === 'ship' || id === 'hls'
-      const jets = new Jets(this.noise, v.radius, id === 'dragon' ? 4 : id === 'upper' ? 7 : falcon ? 11 : 20, id === 'dragon' ? [[2.2, 1], [0.9, -1]] : id === 'upper' ? [[11, 1]] : ship ? [[40, 1], [4, -1]] : [[v.length - (falcon ? 6.5 : 5), 1]])
+      const jets = new Jets(this.noise, v.radius, id === 'upper' ? 7 : falcon ? 11 : 20, id === 'dragon' ? [] : id === 'upper' ? [[11, 1]] : ship ? [[40, 1], [4, -1]] : [[v.length - (falcon ? 6.5 : 5), 1]])
       const plasma = new Plasma(this.noise, v.radius)
       const wake = new Wake(this.noise, v.radius, rocket.finTips)
       rocket.booster.add(jets.group, plasma.mesh, wake.group)
@@ -207,9 +207,10 @@ export class View {
         const gas = new THREE.Color(0.75, 0.8, 0.9)
         const capsule = m.capsule = {
           escape: new Nozzles(this.noise, escapeNozzles(), 9, new THREE.Color(5, 2.6, 1)), brake: new Nozzles(this.noise, brakeNozzles(), 5, new THREE.Color(1.6, 1.3, 1.2)),
-          drift: Object.entries(drift()).map(([way, places]) => ({ way, jets: new Nozzles(this.noise, places, 2.4, gas) })),
+          drift: Object.entries(drift()).map(([way, places]) => ({ way, jets: new Nozzles(this.noise, places, 2.4, gas, 0.07) })),
+          turn: turning().map((places) => new Nozzles(this.noise, places, 2.4, gas, 0.07)),
         }
-        rocket.booster.add(capsule.escape.group, capsule.brake.group, ...capsule.drift.map((d) => d.jets.group))
+        rocket.booster.add(capsule.escape.group, capsule.brake.group, ...capsule.drift.map((d) => d.jets.group), ...capsule.turn.map((t) => t.group))
         if (!this.station) this.scene.add((this.station = buildStation()))
       }
     }
@@ -292,6 +293,7 @@ export class View {
       m.capsule.escape.update(this.time, dt, s.phase === 'escape' ? power : 0)
       m.capsule.brake.update(this.time, dt, s.phase === 'retro' ? power : 0)
       const firing: Record<string, number> = s.phase === 'docking' && !s.result ? { east: s.pushX, west: -s.pushX, up: s.pushY, down: -s.pushY } : {}
+      m.capsule.turn.forEach((jets, i) => jets.update(this.time, dt, s.result ? 0 : Math.max(0, i ? -s.rcs : s.rcs)))
       for (const { way, jets } of m.capsule.drift) jets.update(this.time, dt, Math.min(1, Math.max(0, firing[way] ?? 0) * 4))
       this.station!.visible = s.depot !== null
       if (s.depot) this.station!.position.set(s.depot.x, s.depot.y, 0)

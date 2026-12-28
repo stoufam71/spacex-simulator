@@ -145,7 +145,7 @@ export class Nozzles {
   private material: THREE.ShaderMaterial
   private power = 0
 
-  constructor(noise: THREE.Texture, places: { at: THREE.Vector3; way: THREE.Vector3 }[], length: number, color: THREE.Color) {
+  constructor(noise: THREE.Texture, places: { at: THREE.Vector3; way: THREE.Vector3 }[], length: number, color: THREE.Color, mouth = 0.25) {
     this.material = new THREE.ShaderMaterial({
       uniforms: { uNoise: { value: noise }, uTime: { value: 0 }, uPower: { value: 0 }, uColor: { value: color } },
       vertexShader: /* glsl */ `
@@ -171,7 +171,7 @@ export class Nozzles {
         }`,
       blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     })
-    const cone = new THREE.CylinderGeometry(length * 0.2, 0.25, length, 18, 8, true).translate(0, length / 2, 0)
+    const cone = new THREE.CylinderGeometry(length * 0.2, mouth, length, 18, 8, true).translate(0, length / 2, 0)
     const up = new THREE.Vector3(0, 1, 0)
     for (const { at, way } of places) {
       const jet = new THREE.Mesh(cone, this.material)
