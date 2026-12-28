@@ -81,19 +81,28 @@ vec4 loose(vec2 p, float size) {
   return (tex(p, size) + textureGrad(uNoise, TURN * p / size + 0.37, TURN * gX / size, TURN * gY / size) - 1.0) * 0.72 + 0.5;
 }
 
-// From orbit: whole weather systems, because the small pattern below would repeat in a grid
+// Never repeats: the tile is shifted to a new place in every patch of a much larger pattern.
+vec4 varied(vec2 p, float size) {
+  float patches = textureGrad(uNoise, p / (size * 11.3), vec2(0.06, 0.0), vec2(0.0, 0.06)).a * 14.0; // blurred, so the patches have smooth edges
+  float i = floor(patches), f = smoothstep(0.25, 0.75, patches - i);
+  vec2 at = p / size, x = gX / size, y = gY / size;
+  return mix(textureGrad(uNoise, at + sin(vec2(3.0, 7.0) * i), x, y), textureGrad(uNoise, at + sin(vec2(3.0, 7.0) * (i + 1.0)), x, y), f);
+}
+
+// From orbit: whole weather systems
 float weatherAt(vec2 p) {
   float n = loose(p, 1700000.0).r * 0.42 + loose(p + 129000.0, 430000.0).g * 0.33 + loose(p, 117000.0).b * 0.17 + loose(p, 31000.0).r * 0.08;
   return smoothstep(0.47, 0.68, n);
 }
 
 float cloudAt(vec2 p) {
-  float high = smoothstep(TOP, 220000.0, uCam.y);
+  float high = smoothstep(60000.0, 200000.0, uCam.y);
   float open = smoothstep(2500.0, 11000.0, length(p + vec2(400.0, 0.0))); // clear sky over the site
   float c = 0.0;
   if (high < 1.0 && open > 0.0) {
     vec2 q = p + vec2(uTime * 6.0, 0.0);
-    float n = tex(q, 47000.0).r * 0.55 + loose(q + 3300.0, 11000.0).g * 0.45;
+    float n = varied(q, 47000.0).r * 0.55 + varied(q + 3300.0, 11000.0).g * 0.45;
+    n += (loose(q, 610000.0).b - 0.5) * 0.35; // some regions are clearer than others
     if (abs(n - 0.62) < 0.2) n += (loose(q, 2300.0).b - 0.5) * 0.16; // elsewhere it is all cloud or none
     c = smoothstep(0.52, 0.72, n) * open;
   }

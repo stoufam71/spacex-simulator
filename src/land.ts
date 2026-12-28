@@ -1,10 +1,10 @@
-// Real land around the two launch sites: aerial photos in four nested squares, from the pad out to 260 km.
-// USGS and USDA took the photos. NASA's Landsat and Blue Marble fill in Mexico. All are free to use.
+// Real land around the two launch sites: photos in six nested squares, from the pad out to 9,400 km.
+// USGS and USDA took the near ones from the air. NASA's Landsat and Blue Marble show Mexico and the rest of the world. All are free to use.
 // The pad is at x = 0. The alpha channel is 1 on land and 0.5 on water.
 import * as THREE from 'three'
 import { COAST_X, VEHICLES } from './vehicles.ts'
 
-const SQUARES = [[-300, 3072], [-300, 10240], [-300, 32768], [0, 262144]] // metres: middle x, half width
+const SQUARES = [[-300, 3072], [-300, 10240], [-300, 32768], [0, 262144], [0, 1572864], [0, 9437184]] // metres: middle x, half width
 
 // shore: where the real shore crosses z = 0. The land just east of the pad is stretched so it lies at COAST_X.
 // spot: x, z and radius of the other place that needs level ground. The road from the pad ends there.
@@ -16,7 +16,7 @@ export type Place = keyof typeof PLACES
 
 /** GLSL: the photo at a point in rgb and its land in a, times how far the photo covers that point, which goes to `cover`. */
 export const landShader = /* glsl */ `
-uniform sampler2D uLand[4];
+uniform sampler2D uLand[${SQUARES.length}];
 uniform float uPhoto, uShore;
 uniform vec3 uSpot;
 vec4 photo(vec2 p, vec2 gX, vec2 gY, out float cover) {
