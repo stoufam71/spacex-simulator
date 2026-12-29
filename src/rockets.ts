@@ -155,8 +155,8 @@ const nose = (r: number, y0: number, h: number, grow = 0): [number, number][] =>
   })
 
 /** Engine bell skin, throat at the top: fine cooling channels, tinted by heat towards the throat and sooty at the lip. */
-const bellSkin = (throat: string, middle: string, lip: string, channels: number, roughness: number) => new THREE.MeshStandardMaterial({
-  roughness, metalness: 0.85, side: THREE.DoubleSide,
+const bellSkin = (throat: string, middle: string, lip: string, channels: number, roughness: number, metalness = 0.85) => new THREE.MeshStandardMaterial({
+  roughness, metalness, side: THREE.DoubleSide,
   map: canvasTexture(1024, 256, (c) => {
     const g = c.createLinearGradient(0, 0, 0, 256)
     g.addColorStop(0, lip)
@@ -171,13 +171,19 @@ const bellSkin = (throat: string, middle: string, lip: string, channels: number,
   }),
 })
 
-const ENGINES = {
-  merlin: { r: 0.46, h: 1.35, throat: 0.3, skin: bellSkin('#a8988a', '#b2b0ad', '#7d7873', 128, 0.32) },
-  merlinVacuum: { r: 1.35, h: 3, throat: 0.13, skin: bellSkin('#8d7a68', '#59534f', '#48423e', 64, 0.5) },
-  raptor: { r: 0.65, h: 1.6, throat: 0.24, skin: bellSkin('#b08a62', '#a9a6a2', '#6b6460', 128, 0.32) },
-  raptorVacuum: { r: 1.12, h: 2.6, throat: 0.14, skin: bellSkin('#b08a62', '#9c9a97', '#69635f', 128, 0.36) },
-}
+// Raptor 3 is black all over, its pumps and pipes too: what looks white on test stand pictures is ice
+const black = new THREE.MeshStandardMaterial({ color: 0x2b2b2d, roughness: 0.42, metalness: 0.35 })
+const raptorSkin = bellSkin('#2a2a2b', '#343435', '#242425', 128, 0.42, 0.35)
+
 const inside = bellSkin('#060404', '#54443a', '#a38c7a', 96, 0.55)
+const raptorInside = bellSkin('#050404', '#1f1d1c', '#302e2d', 96, 0.5, 0.35)
+
+const ENGINES = {
+  merlin: { r: 0.46, h: 1.35, throat: 0.3, skin: bellSkin('#a8988a', '#b2b0ad', '#7d7873', 128, 0.32), inside, parts: metal },
+  merlinVacuum: { r: 1.35, h: 3, throat: 0.13, skin: bellSkin('#8d7a68', '#59534f', '#48423e', 64, 0.5), inside, parts: metal },
+  raptor: { r: 0.65, h: 1.6, throat: 0.24, skin: raptorSkin, inside: raptorInside, parts: black },
+  raptorVacuum: { r: 1.12, h: 2.6, throat: 0.14, skin: raptorSkin, inside: raptorInside, parts: black },
+}
 
 /** One engine with the centre of its nozzle exit at the origin. Its plumbing is on the local x axis. */
 function engineShape(kind: keyof typeof ENGINES) {
@@ -219,7 +225,8 @@ function engineShape(kind: keyof typeof ENGINES) {
 
 /** Engines at the given positions, each turned so its plumbing points away from the middle. */
 export function addEngines(group: THREE.Group, kind: keyof typeof ENGINES, places: [number, number][], y: number) {
-  const mesh = new THREE.InstancedMesh(engineShape(kind), [ENGINES[kind].skin, inside, metal, dark], places.length)
+  const { skin, inside, parts } = ENGINES[kind]
+  const mesh = new THREE.InstancedMesh(engineShape(kind), [skin, inside, parts, dark], places.length)
   const at = new THREE.Matrix4()
   places.forEach(([x, z], i) => mesh.setMatrixAt(i, at.makeRotationY(-Math.atan2(z, x)).setPosition(x, y, z)))
   mesh.castShadow = mesh.receiveShadow = true
