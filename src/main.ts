@@ -1,6 +1,6 @@
 import { Sound } from './audio.ts'
 import { canEscape } from './dragon.ts'
-import { fly, pilot, startOf } from './guidance.ts'
+import { fly, pilot, skipQuiet, startOf } from './guidance.ts'
 import { Hangar, MODELS } from './hangar.ts'
 import { $, forTouch, LEG_NAMES, phaseName, phasesOf, resetHud, showResult, updateHud } from './hud.ts'
 import { KidsScreen } from './kidsScreen.ts'
@@ -24,6 +24,12 @@ const touches = new Map<number, string>() // finger on a flight button: the key 
 // Shown over the cut to the next scene
 const LATER: Partial<Record<State['phase'], string>> = { refuel: 'Near the tanker', tli: 'Tanks full, 45 minutes later', capture: 'Three days later', braking: 'Half an orbit later', descent: 'Half an orbit later', docking: 'The next day, near the space station', retro: 'Six months later', reentry: 'Half an orbit later' }
 const later = (s: State) => s.escaped ? undefined : s.phase === 'retro' && s.part === 'cargo' ? 'A month later' : LATER[s.phase]
+
+/** Black, with a few words, then the next scene. */
+function cutTo(text: string) {
+  $('later').textContent = text
+  $('later').animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], 2200)
+}
 
 let playing = false
 let looking = false // the rocket viewer is open
@@ -68,7 +74,7 @@ function preview() {
     ? assisted ? 'The ship steadies itself and sets its own thrust for the landing. You dock, turn it, and light and cut the engines.' : 'Nothing steadies the rocket, and you set the thrust yourself all the way down to the Moon.'
     : !assisted
     ? id === 'falcon' ? 'Nothing steadies the rocket. You stop every turn yourself.' : 'Nothing steadies the rocket, and you hold the hover yourself with throttle and tilt.'
-    : id === 'falcon' ? 'You light the landing burn, the rocket brakes. Let go of A and D to stop drifting.' : 'You light the landing burn, the rocket brakes and hovers. Let go of A and D to stop, hold S to lower it.') + (lengths.value === 'short' ? ' Short: the quiet parts pass faster.' : '')
+    : id === 'falcon' ? 'You light the landing burn, the rocket brakes. Let go of A and D to stop drifting.' : 'You light the landing burn, the rocket brakes and hovers. Let go of A and D to stop, hold S to lower it.') + (lengths.value === 'short' ? ' Short: skips the long waits.' : '')
   const stack = part === 'moon' || id === 'falcon' ? part : 'full' // with the lander or Dragon on top, or the usual ship
   if (state.id !== id || state.part !== stack || state.phase !== 'pad' || state.result) {
     state = onPad(id, stack, true)
@@ -306,10 +312,9 @@ function frame(now: number) {
     if (state.upper && !separated || state.id !== id || state.sats < sats && phase === 'deploy' || state.trunk !== trunk || state.chutes > chutes) sound.clunk()
     if (state.broken && !broken) sound.explosion()
     if (state.id !== id) resetHud(state)
-    if (state.phase !== phase && (state.phase !== 'descent' || phase === 'deorbit') && later(state)) {
-      $('later').textContent = later(state)!
-      $('later').animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], 2200)
-    }
+    if (state.phase !== phase && (state.phase !== 'descent' || phase === 'deorbit') && later(state)) cutTo(later(state)!)
+    const cut = short ? skipQuiet(state) : 0 // seconds
+    if (cut) cutTo(cut < 55 ? `${Math.round(cut / 10) * 10} seconds later` : cut < 90 ? 'A minute later' : `${Math.round(cut / 60)} minutes later`)
     const result = state.result as State['result'] // step() may have set it
     if (result) {
       if (result.ok) sound.success()

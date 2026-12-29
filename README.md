@@ -95,7 +95,7 @@ Starship has four:
 - **Start from:** begin at any phase and fly on to the landing. Landing is the best place to start.
 - **One phase:** only that phase, with its own score.
 
-**Length: Short** makes the quiet parts pass faster, so a whole mission takes about two thirds of the time. Stage separation, satellite release and landing keep their normal speed.
+**Length: Short** skips the long waits, such as the climb to orbit and the drift under the parachutes. Once the ship is steady on the marker, the picture cuts to about 10 seconds before the next thing to do. A Moon mission takes about two thirds of the time, a plain booster flight only a little less than usual.
 
 ## Difficulty
 

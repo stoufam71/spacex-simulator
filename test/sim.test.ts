@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { fly, guide, pilot, startOf } from '../src/guidance.ts'
+import { fly, guide, pilot, skipQuiet, startOf } from '../src/guidance.ts'
 import { canSeparate, DEORBIT_TOLERANCE, DT, dynamicPressure, legOf, inPlace, LEGS, SATS, step, timeWarp, upperPower, type Input, type Leg, type Part, type State } from '../src/sim.ts'
 import { deg, VEHICLES, type VehicleId } from '../src/vehicles.ts'
 
@@ -117,7 +117,7 @@ test('running dry before touchdown is a crash that says so', () => {
 })
 
 /** Flies like a person: five decisions a second, each acted on 0.4 s late, however fast the game runs. */
-function flyLate(s: State, warp: (s: State) => number = () => 1): State {
+function flyLate(s: State, warp: (s: State) => number = () => 1, short = false): State {
   const queue: { at: number; input: Input }[] = []
   let input: Input = { steer: 0, throttle: 0, engine: false }
   let next = 0, clock = 0 // real seconds
@@ -132,6 +132,7 @@ function flyLate(s: State, warp: (s: State) => number = () => 1): State {
     }
     clock += DT / warp(s)
     step(s, input)
+    if (short) skipQuiet(s)
     input.engine = false
   }
   return s
@@ -342,6 +343,7 @@ for (const [id, part] of [['falcon', 'crew'], ['starship', 'launch'], ['starship
     const s = startOf(id, part, true, 'climb')
     let time = 0
     while (!s.result && s.phase === 'climb') {
+      if (short) skipQuiet(s)
       time += DT / timeWarp(s, short)
       const off = guide(s).tilt - s.tilt
       step(s, { ...idle, steer: !s.steered || (s.phaseTime < 20 && Math.abs(off) > 5 * deg) ? Math.sign(off) : 0 })
@@ -349,6 +351,18 @@ for (const [id, part] of [['falcon', 'crew'], ['starship', 'launch'], ['starship
     assert.ok(!s.result && s.orbitError < 3000, `${s.result?.title} ${s.orbitError}`)
     assert.ok(time < (short ? 25 : 40), `${time} s`)
   })
+
+test('a short flight cuts only when steady on the marker, and hands back control in time', () => {
+  for (const assisted of [true, false]) {
+    const s = startOf('falcon', 'crew', assisted, 'climb')
+    while (s.phase === 'climb' && !s.result) { step(s, idle); assert.equal(skipQuiet(s), 0, 'nobody steered') }
+    const t = fly(startOf('falcon', 'crew', assisted, 'climb'), (s) => skipQuiet(s) > 0)
+    assert.ok(t.phase === 'climb' && t.on && t.prop > 0 && timeWarp(t, true) === 1)
+    let left = 0
+    while (t.phase === 'climb' && !t.result) { step(t, pilot(t)); left += DT }
+    assert.ok(!t.result && left > 8 && left < 20, `${left} s`)
+  }
+})
 
 test('launch and deploy: without steering, or with the engines off, the ship misses its orbit', () => {
   for (const engine of [false, true]) {
@@ -382,14 +396,15 @@ for (const [id, part] of missions)
     const seconds = (short: boolean) => {
       const s = startOf(id, part, true)
       let time = 0
-      fly(s, (s) => { time += DT / timeWarp(s, short); return false })
+      fly(s, (s) => { if (short) skipQuiet(s); time += DT / timeWarp(s, short); return false })
+      assert.ok(s.result?.ok, `${s.result?.title}`)
       return time
     }
-    assert.ok(seconds(true) < 0.75 * seconds(false), `${seconds(true)} of ${seconds(false)} s`)
+    assert.ok(seconds(true) < 0.97 * seconds(false), `${seconds(true)} of ${seconds(false)} s`)
     // up to the landing, which is never sped up
     const legs = LEGS[part].slice(0, -1)
     for (const from of legs) {
-      const s = flyLate(startOf(id, part, true, from, true), (s) => timeWarp(s, true))
+      const s = flyLate(startOf(id, part, true, from, true), (s) => timeWarp(s, true), true)
       assert.ok(s.result?.ok, `${from}: ${s.result?.title}: ${s.result?.reason}`)
     }
   })

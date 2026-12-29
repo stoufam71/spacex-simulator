@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fly, startOf } from '../src/guidance.ts'
+import { fly, skipQuiet, startOf } from '../src/guidance.ts'
 import { DT, LEGS, onPad, ORBIT_SPEED, step, timeWarp, type Input, type Leg, type State } from '../src/sim.ts'
 import { VEHICLES, type VehicleId } from '../src/vehicles.ts'
 
@@ -35,12 +35,12 @@ for (const leg of LEGS.crew) for (const assisted of [true, false])
 test('a short flight takes less time', () => {
   const seconds = (short: boolean) => {
     let time = 0
-    const s = fly(start('ascent'), (s) => { time += DT / timeWarp(s, short); return false }, 3000)
+    const s = fly(start('ascent'), (s) => { if (short) skipQuiet(s); time += DT / timeWarp(s, short); return false }, 3000)
     assert.ok(s.result?.ok, said(s))
     return time
   }
   const [short, normal] = [seconds(true), seconds(false)]
-  assert.ok(short < 0.75 * normal, `${short} of ${normal} s`)
+  assert.ok(short < 0.9 * normal, `${short} of ${normal} s`)
   assert.ok(normal < 900, `${normal} s`)
 })
 

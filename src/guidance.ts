@@ -5,7 +5,7 @@ import { closing, dockInput, fromDepot, guideMoon, onDepot, portOf } from './moo
 import { deg, VEHICLES, type VehicleId } from './vehicles.ts'
 import {
   airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, canSeparate, DT, dynamicPressure, fullThrust, gravity, mass,
-  DEORBIT_REACH, DEORBIT_TOLERANCE, aimOf, climbTilt, DEPLOY_TILT, inOrbit, LEGS, legOf, linedUp, onEntry, onOrbit, onPad, satReady, pastOrbit, SAFE_SPIN, speed, step, type Input, type Part, type State,
+  DEORBIT_REACH, DEORBIT_TOLERANCE, aimOf, climbTilt, DEPLOY_TILT, inOrbit, LEGS, legOf, linedUp, onEntry, onOrbit, onPad, quiet, satReady, pastOrbit, SAFE_SPIN, speed, step, type Input, type Part, type State,
 } from './sim.ts'
 
 export interface Guide {
@@ -269,6 +269,20 @@ export function fly(s: State, until: (s: State) => boolean = () => false, maxTim
     input.engine = input.escape = false
   }
   return s
+}
+
+/** Cuts a quiet stretch out of a short flight once the ship is steady on the marker: the pilot flies on from there. Returns the seconds cut. */
+export function skipQuiet(s: State): number {
+  if (s.skipped === s.phase || !quiet(s) || (s.phase === 'climb' && !s.steered)) return 0
+  const g = guide(s)
+  const off = Math.atan2(Math.sin(g.tilt - s.tilt), Math.cos(g.tilt - s.tilt))
+  if (!s.chutes && (g.urgent || Math.abs(off) > 5 * deg || Math.abs(s.spin) > 0.03)) return 0
+  s.skipped = s.phase // one try: a flight that can't be saved is flown to its end
+  const next = fly(structuredClone(s), (n) => n.phase !== s.phase || !quiet(n))
+  const time = next.t - s.t
+  if (next.result || next.phase !== s.phase || time < 10) return 0
+  Object.assign(s, next, { resumed: next.t })
+  return time
 }
 
 const starts = new Map<string, State>()

@@ -58,6 +58,8 @@ export interface State {
   fins: number // how far a booster's grid fins are turned, -1..1, positive turns east
   hold: number // tilt the assisted autopilot holds
   steered: boolean // the player has turned the ship during this climb
+  skipped: Phase | null // the last phase a short flight tried to cut a quiet stretch from
+  resumed: number // when that cut ended, flight time
   prop: number
   on: boolean
   throttle: number
@@ -159,7 +161,7 @@ export function onPad(id: VehicleId, part: Part, assisted: boolean): State {
   const v = VEHICLES[id]
   return {
     id, part, from: LEGS[part][0], only: false, assisted, phase: 'pad', phaseTime: 0, t: 0,
-    x: 0, y: v.launchBase + v.ref, vx: 0, vy: 0, tilt: 0, spin: 0, rcs: 0, fins: 0, hold: 0, steered: false,
+    x: 0, y: v.launchBase + v.ref, vx: 0, vy: 0, tilt: 0, spin: 0, rcs: 0, fins: 0, hold: 0, steered: false, skipped: null, resumed: -Infinity,
     prop: v.prop, on: false, throttle: 1, power: 0, engines: v.engines.ascent, auto: false, hovering: false,
     upper: null, impact: 0, impactAge: 0, pathError: 0, stress: 0, result: null,
     door: 0, sats: 0, lost: 0, burned: 0, gone: 0, sinceRelease: 0, burnMiss: 0, orbitError: 0,
@@ -301,32 +303,44 @@ export function climbTilt(s: State): number {
   return Math.acos(clamp(rise / accel, -0.4, 0.75))
 }
 
-/** How much faster than real time the game should run: long quiet stretches are sped up, more so in a short flight. */
+/** In a long quiet stretch, with at least 10 seconds left before the player has to act again. A short flight skips these. */
+export function quiet(s: State): boolean {
+  const v = VEHICLES[s.id]
+  const far = (height: number) => baseY(s) - height > 10 * Math.max(1, -s.vy)
+  if (s.phase === 'climb') {
+    const out = v.isp * 9.81 * v.vacuumGain
+    const left = ((out * mass(s)) / (fullThrust(v, s.engines, s.y) * s.throttle)) * (1 - Math.exp((s.vx - ORBIT_SPEED) / out)) // seconds
+    return s.on && s.phaseTime > 8 && left > 10 // the booster falls away first
+  }
+  if (s.phase === 'boostback') return s.on && Math.abs(s.impact - v.target.x) > 80_000
+  if (s.phase === 'tli' || s.phase === 'capture') return s.on && s.engines > 1
+  if (s.phase === 'braking') return s.on && far(4000)
+  if (s.phase === 'reentry') return !s.escaped && s.y < 30_000 && far(9000) // past the heat
+  if (s.phase === 'splashdown') return s.chutes === 2 && s.chuteAge > 8 && far(0)
+  if (s.phase !== 'descent' || s.on) return false
+  return s.id === 'ship' ? s.y < 40_000 && far(4000) : s.phaseTime > 3 && (s.vy > 0 || far(v.entryBurn ? 66_000 : 30_000))
+}
+
+/** How much faster than real time the game should run: long quiet stretches are sped up. A short flight cuts them instead. */
 export function timeWarp(s: State, short = false): number {
   const v = VEHICLES[s.id]
-  const quick = short ? 6 : 2
-  if (s.phase === 'ascent') {
-    if (s.y < (short ? 300 : 1500)) return 1
-    if (s.prop < v.reserve * 1.7) return 2 // time to get ready for the separation
-    return short ? 4 : 2 // not faster: a careless turn in thick air breaks the rocket
-  }
+  if (short && (s.t < s.resumed + 12 || (quiet(s) && s.phaseTime < 25))) return 1 // time to look around after a cut, and to get steady before one
+  if (s.phase === 'ascent') return s.y < 1500 ? 1 : 2 // not faster: a careless turn in thick air breaks the rocket
   if (s.phase === 'climb') {
     if (s.phaseTime < 8) return 1 // the booster falls away in real time
-    if (s.assisted || Math.abs(s.spin) < 0.03) return short ? 24 : 12
-    return (short ? 4 : 2) * (s.id === 'upper' ? 2 : 1) // time to stop the turn yourself
+    if (s.assisted || Math.abs(s.spin) < 0.03) return 12
+    return s.id === 'upper' ? 4 : 2 // time to stop the turn yourself
   }
-  if (s.phase === 'reentry') return s.escaped ? quick : s.y > 75_000 || s.y < 30_000 ? (short ? 5 : 2) : short ? 3 : 1
+  if (s.phase === 'reentry') return s.escaped || s.y > 75_000 || s.y < 30_000 ? 2 : 1
   if (s.phase === 'splashdown') // quick on the way down, with time to get ready for each key
-    return s.chutes === 2 ? (s.chuteAge > 8 && s.y > 60 ? (short ? 16 : 8) : 1) : s.chutes === 1 ? (s.chuteAge > 5 && s.y > 2600 ? (short ? 5 : 3) : 1) : short && s.y > 7000 ? 2 : 1
-  if (s.phase === 'boostback') return short && s.on && Math.abs(s.impact - v.target.x) > 80_000 ? 4 : 1
-  if (s.phase === 'tli') return s.on && s.engines > 1 ? (short ? 6 : 3) : 1
-  if (s.phase === 'capture') return s.on && s.engines > 1 ? (short ? 2 : 1) : 1
-  if (s.phase === 'braking') return s.on && baseY(s) > 4000 ? (short ? 5 : 2) : 1
+    return s.chutes === 2 ? (s.chuteAge > 8 && s.y > 60 ? 8 : 1) : s.chutes === 1 && s.chuteAge > 5 && s.y > 2600 ? 3 : 1
+  if (s.phase === 'tli') return s.on && s.engines > 1 ? 3 : 1
+  if (s.phase === 'braking') return s.on && baseY(s) > 4000 ? 2 : 1
   if (s.phase !== 'descent' || s.on) return 1
-  if (s.id === 'ship') return s.y > 4000 ? quick : 1
+  if (s.id === 'ship') return s.y > 4000 ? 2 : 1
   const wake = v.entryBurn ? 66_000 : 30_000
-  if (s.vy > 0 || s.y > wake + 20_000) return short ? 20 : 10
-  return s.y > wake ? 4 : s.y > 12_000 ? (short ? 3 : 2) : 1 // faster than this, a late correction breaks the booster
+  if (s.vy > 0 || s.y > wake + 20_000) return 10
+  return s.y > wake ? 4 : s.y > 12_000 ? 2 : 1 // faster than this, a late correction breaks the booster
 }
 
 export function enter(s: State, phase: Phase) {
@@ -374,6 +388,7 @@ export function step(s: State, input: Input, dt = DT) {
   const v = VEHICLES[s.id]
   s.phaseTime += dt
   if (s.phase !== 'pad') s.t += dt
+  if (s.phase === 'climb' && !s.assisted && input.steer) s.steered = true
   if (pastOrbit(s)) return stepMoon(s, input, dt)
   if (s.id === 'dragon') return stepDragon(s, input, dt)
   if (input.escape && canEscape(s)) return escape(s)

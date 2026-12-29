@@ -67,6 +67,7 @@ export class View {
   private phase: State['phase'] = 'pad'
   private models = new Map<ModelId, { rocket: Rocket; site: Site; plume: Plume; upperPlume: Plume; turn: Gas[]; plasma: Plasma; wake: Wake; capsule?: { escape: Nozzles; brake: Gas; drift: { way: string; jets: Gas }[] } }>()
   private flash = 0
+  private resumed = -Infinity // changes when a short flight cuts a quiet stretch
   private shake = 0
   private time = 0
   private emit = 0
@@ -235,6 +236,7 @@ export class View {
     this.phase = s.phase
     this.dropped = this.failed = null
     this.shift = 0
+    this.resumed = s.resumed
     for (const [id, m] of this.models) {
       m.rocket.booster.visible = m.rocket.upper.visible = m.site.group.visible = id === name
       const riding = m.rocket.upper.getObjectByName('dragon')
@@ -257,9 +259,11 @@ export class View {
     this.time += simDt > 0 || mode === 'Menu' || s.result ? dt : 0
     if (modelOf(s) !== this.shown) this.partWays(s)
     const moon = atMoon(s), sun = moon ? LOW_SUN : SUN
-    if (s.phase !== this.phase) {
+    if (s.phase !== this.phase || s.resumed !== this.resumed) {
+      const cut = s.resumed !== this.resumed
       this.phase = s.phase
-      if (newScene(s)) {
+      this.resumed = s.resumed
+      if (cut || newScene(s)) {
         this.lastMode = null
         this.smoke.clear()
       }
