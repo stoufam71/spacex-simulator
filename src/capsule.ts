@@ -439,7 +439,13 @@ export function buildDragon(group: THREE.Object3D, y: number, cargo: boolean): (
   const capPaint = white.clone()
   add(body, hull(cargo), paint)
   add(body, shell(16, (angle, k) => { const y = BOTTOM + k * 0.304; return [wallAt(y, angle) + 0.006, y] }), new THREE.MeshStandardMaterial({ map: tiles, color: cargo ? 0xffffff : 0x54575c, roughness: 0.32, metalness: cargo ? 0.9 : 0.5 })) // the rim: bare metal, or coated like the hollows
-  const shield = new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.8 })
+  const shade = (...light: number[]) => { // how much of the sky's light gets in, from the bottom up
+    const t = new THREE.DataTexture(new Uint8Array(light.flatMap((n) => [n, n, n, 255])), 1, light.length)
+    t.magFilter = t.minFilter = THREE.LinearFilter
+    t.needsUpdate = true
+    return t
+  }
+  const shield = new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.8, aoMap: shade(0) })
   add(body, lathe([[0.001, -0.16], [0.8, -0.12], [1.4, -0.03], [1.75, 0.05], [1.87, BOTTOM]]), shield)
 
   // Thrusters and windows, set into the hull
@@ -511,7 +517,9 @@ export function buildDragon(group: THREE.Object3D, y: number, cargo: boolean): (
   const half = (from: number) => new THREE.CylinderGeometry(1.86, 1.84, TRUNK + 0.06, 48, 1, true, from, Math.PI).translate(0, (0.06 - TRUNK) / 2, 0)
   add(trunk, half(Math.PI / 2), solar)
   add(trunk, half(-Math.PI / 2), radiator)
-  add(trunk, new THREE.CylinderGeometry(1.78, 1.78, TRUNK - 0.1, 48, 1, true), new THREE.MeshStandardMaterial({ color: 0x6f757c, roughness: 0.7, side: THREE.BackSide }), 0, -TRUNK / 2)
+  add(trunk, new THREE.CylinderGeometry(1.78, 1.78, TRUNK + 0.06, 48, 1, true), new THREE.MeshStandardMaterial({ color: 0x6f757c, roughness: 0.7, side: THREE.BackSide, aoMap: shade(255, 50) }), 0, (0.06 - TRUNK) / 2)
+  // Rings that close the gap between the walls, and cover the shield's edge: the sun shows there, too close to the wall for its shadow
+  add(trunk, mergeGeometries([[1.775, 1.85, -TRUNK], [1.6, 1.79, -0.03]].map(([from, to, h]) => new THREE.RingGeometry(from, to, 72).rotateX(Math.PI / 2).translate(0, h, 0))), dark)
   add(trunk, new THREE.TorusGeometry(1.86, 0.02, 8, 72).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a3a24, roughness: 0.7 }), 0, 0.07)
   add(trunk, mergeGeometries([[0, 1.865], [-TRUNK, 1.845]].map(([h, r]) => new THREE.TorusGeometry(r, 0.022, 8, 72).rotateX(Math.PI / 2).translate(0, h, 0))), dark)
   const fin = new THREE.Shape([[0, -0.5], [0.04, -0.5], [0.68, -1.7], [0.68, -3.33], [0.6, -3.42], [0, -3.42]].map(([a, b]) => new THREE.Vector2(a, b)))
@@ -520,9 +528,9 @@ export function buildDragon(group: THREE.Object3D, y: number, cargo: boolean): (
   add(trunk, mergeGeometries([blade(0, 0), blade(180, -0.05), ...(cargo ? [] : [blade(HATCH, -0.05), blade(HATCH, 0)])]), white) // white toward the hatch, solar cells on the other face
   add(trunk, mergeGeometries([blade(0, -0.05), blade(180, 0), ...(cargo ? [] : [blade(HATCH + 180, -0.05), blade(HATCH + 180, 0)])]), cells)
   // The arm that feeds the capsule from the trunk, beside the hatch. It leaves with the trunk.
-  const side = new THREE.Shape([[1.72, 0.86], [1.84, 0.86], [1.92, 0.76], [2.06, 0.34], [2.07, -0.05], [1.97, -0.3], [1.8, -0.3]].map(([r, h]) => new THREE.Vector2(r, h)))
+  const side = new THREE.Shape([[1.72, 0.86], [1.84, 0.86], [1.92, 0.76], [2.06, 0.34], [2.07, -0.05], [1.97, -0.3], [1.86, -0.3]].map(([r, h]) => new THREE.Vector2(r, h)))
   add(trunk, new THREE.ExtrudeGeometry(side, { depth: 0.26, bevelSize: 0.04, bevelThickness: 0.05, bevelSegments: 4 }).translate(0, 0, -0.13).rotateY(-(HATCH - 26) * deg), white)
-  add(trunk, new RoundedBoxGeometry(0.3, 0.2, 0.46, 4, 0.08).translate(1.86, -0.3, 0).rotateY(-(HATCH - 26) * deg), white)
+  add(trunk, new RoundedBoxGeometry(0.2, 0.2, 0.46, 4, 0.08).translate(1.91, -0.3, 0).rotateY(-(HATCH - 26) * deg), white)
   body.add(trunk)
 
   const small = [-1, 1].map((k) => { const c = chute(3, 15); c.rotation.z = k * 0.13; return c })
@@ -543,6 +551,7 @@ export function buildDragon(group: THREE.Object3D, y: number, cargo: boolean): (
     trunk.visible = gone < 8 && !(s && (s.phase === 'reentry' || s.phase === 'splashdown') && !s.escaped)
     trunk.position.y = -(1.2 * gone + 0.4 * gone ** 2)
     trunk.rotation.x = 0.04 * gone ** 2
+    shield.aoMapIntensity = 0.75 * (1 - Math.min(1, gone)) // dark at the end of the trunk, in the open without it
     if (!s) return
     burnt = s.phase === 'splashdown' && !s.escaped ? 1 : s.phase === 'reentry' && !s.escaped ? Math.max(burnt, clamp((60_000 - s.y) / 30_000, 0, 1)) : 0
     const sooty = 1 - 0.3 * burnt

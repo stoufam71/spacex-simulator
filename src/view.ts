@@ -581,7 +581,7 @@ export class View {
 
     // The shadow map covers the rocket and what is around it. Near another ship it covers the whole approach and stays put on that ship.
     const low = s.y < 900 && !(dragon && !s.escaped)
-    const [dx, dy, reach] = dragon ? [-31, 18, 65] : [-9, 58, 80]
+    const [dx, dy, reach] = dragon ? [-25, 18, 85] : [-9, 58, 80]
     const cover = low ? 190 : s.depot ? reach : length
     const c = this.sun.shadow.camera
     if (c.right !== cover) {
@@ -591,6 +591,7 @@ export class View {
       c.far = 2600
       c.updateProjectionMatrix()
     }
+    this.sun.shadow.bias = dragon && !low ? -0.00006 : -0.0004 // 16 cm or 1 m: the trunk's wall must shade what is right beside it
     const texel = (cover * 2) / 2048
     if (low) this.sun.target.position.set(Math.round(cx / texel) * texel, Math.round((cy * 0.55) / texel) * texel, 0)
     else if (s.depot) this.sun.target.position.set(s.depot.x + dx, s.depot.y + dy, 0)
