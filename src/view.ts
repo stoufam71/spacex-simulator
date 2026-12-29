@@ -538,7 +538,7 @@ export class View {
             if (!tall) target.y -= want.length() * 0.05
           }
         }
-        if (kids && s.door > 0) { // close to the door, from its sunny side
+        if (kids && !dragon && s.door > 0) { // close to the door, from its sunny side. Dragon's door is its nose cap
           const along = SLOT.y - 3, beside = v.radius * 2.2, sin = Math.sin(s.tilt), cos = Math.cos(s.tilt)
           target.set(baseX(s) + along * sin - beside * cos, baseY(s) + along * cos + beside * sin, 0)
           want.set(-0.55, 0.5, 1).setLength(tall ? 84 : 46)
