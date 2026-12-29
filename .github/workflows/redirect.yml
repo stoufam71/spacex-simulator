@@ -1,8 +1,9 @@
-name: Publish to GitHub Pages
+name: Forward the old GitHub Pages address
 
 on:
   push:
     branches: [main]
+    paths: [redirect/**, .github/workflows/redirect.yml]
   workflow_dispatch:
 
 permissions:
@@ -14,23 +15,17 @@ concurrency:
   group: pages
 
 jobs:
-  publish:
+  forward:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build -- --base=./
+      - run: cp redirect/index.html redirect/404.html # old links to anything else
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: dist
+          path: redirect
           name: github-pages-${{ github.run_attempt }} # a re-run keeps the old upload, so names must differ
       - id: deploy
         uses: actions/deploy-pages@v5
