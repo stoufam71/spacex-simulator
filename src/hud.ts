@@ -73,6 +73,8 @@ export function updateHud(s: State, camera: string, speedUp: number, warp: numbe
   text('clock', days || hours > 9 ? `T+${days ? `${days} d ` : ''}${hours} h ${Math.floor(s.t / 60) % 60} min` : `T+${Math.floor(s.t / 60)}:${String(Math.floor(s.t % 60)).padStart(2, '0')}`)
   text('warp', warp * speedUp > 1 ? `${warp * speedUp}x speed` : '')
   text('camera', camera)
+  $('crosshair').toggleAttribute('hidden', camera !== 'Docking view' || s.result !== null)
+  $('crosshair').classList.toggle('good', s.phase === 'docking' && (s.docked > 0 || Math.abs(fromDepot(s).off) <= portOf(s).wide))
   text('speed-up', `${speedUp}x`)
   text('main-key', s.phase === 'orbit' ? 'Door' : s.phase === 'deploy' ? 'Release' : s.phase === 'retro' && s.trunk ? 'Trunk' : s.phase === 'splashdown' ? 'Chutes' : 'Engine')
   text('cue', s.result ? '' : forTouch(g.cue))

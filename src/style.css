@@ -81,6 +81,8 @@ fieldset input:focus-visible + span { outline: 2px solid var(--ink); outline-off
 #cue { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); padding: 7px 20px; border-radius: 6px; background: var(--glass); font-size: 21px; white-space: nowrap; }
 #cue:empty { display: none; }
 #cue.urgent { background: var(--hot); color: #1a0f04; font-weight: 700; text-shadow: none; }
+#crosshair { position: absolute; inset: 0; margin: auto; width: 300px; height: 300px; fill: none; stroke: var(--ink); stroke-width: 2.5; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .7)); }
+#crosshair.good { stroke: var(--go); }
 .bottom { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: auto auto 1fr auto; gap: 40px; align-items: center; padding: 14px 28px 16px; background: var(--glass); border-top: 1px solid var(--line); }
 .bottom label { display: block; color: var(--dim); font-size: 13px; }
 .dials { display: flex; gap: 26px; }
@@ -228,6 +230,8 @@ h2 { font-size: 28px; line-height: 1.15; }
   .touch .attitude div, .touch #engines, .touch .ends, .touch .target:not(.count) > label { display: none; }
   .touch .target { display: flex; align-items: center; gap: 12px; max-width: none; }
   .touch .target output { font-size: 15px; line-height: 1.2; white-space: nowrap; }
+  .touch #crosshair { width: 240px; height: 240px; }
+  .touch #crosshair:not([hidden]) ~ .bottom .target { padding: 4px 8px; border-radius: 8px; background: var(--glass); } /* the Earth is bright behind it */
   .touch .target .track { flex: 1; margin: 0; }
   .touch .bars { display: grid; grid: auto auto / auto-flow 1fr; column-gap: 12px; width: 100%; }
   .touch .bar { margin-bottom: 0; }

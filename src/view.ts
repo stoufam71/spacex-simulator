@@ -5,7 +5,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { Debris, Gas, Nozzles, Plasma, Plume, Satellites, Smoke, Wake } from './effects.ts'
-import { brakeNozzles, buildStation, drift, escapeNozzles } from './capsule.ts'
+import { brakeNozzles, buildStation, drift, escapeNozzles, turnStation } from './capsule.ts'
 import { ON_TOP } from './dragon.ts'
 import type { Hangar } from './hangar.ts'
 import { $ } from './hud.ts'
@@ -20,7 +20,7 @@ import { noiseTexture, Sky, SUN } from './sky.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
 
 const LOWEST = -1, HIGHEST = 1.45 // how far the chase camera can go below and above the rocket, radians
-export const CAMERAS = ['Chase', 'Steady chase', 'Ground', 'Steady ground', 'Onboard'] as const
+export const CAMERAS = ['Chase', 'Steady chase', 'Ground', 'Steady ground', 'Onboard', 'Docking view'] as const // the last one is only for docking
 export type CameraMode = (typeof CAMERAS)[number] | 'Menu' | 'Kids chase' | 'Steady kids chase'
 
 const clamp = THREE.MathUtils.clamp
@@ -304,6 +304,9 @@ export class View {
       for (const { way, jets } of m.capsule.drift) jets.update(this.time, dt, Math.max(0, firing[way] ?? 0) * 2)
       this.station!.visible = s.depot !== null
       if (s.depot) this.station!.position.set(s.depot.x, s.depot.y, 0)
+      turnStation(this.station!, this.time)
+      this.station!.getObjectByName('target')!.visible = mode === 'Docking view'
+      m.rocket.booster.getObjectByName('dragon')!.visible = mode !== 'Docking view' // the opening nose cap would block it
       m.site.group.position.x = s.x // the sea is everywhere
     }
     const heat = airAt(s) * speed(s) ** 3
@@ -470,7 +473,14 @@ export class View {
     const free = tall ? 1 - Math.max(0, $('display').offsetHeight / innerHeight - 0.1, $('result').offsetHeight / innerHeight) : 1
     const above = this.above = mode === 'Menu' ? 1 - $('menu').offsetHeight / innerHeight : this.above + (free - this.above) * glide
 
-    if (mode === 'Onboard') {
+    if (mode === 'Docking view') { // out of the nose. Set back from the docking ring, so the port stays in sight on contact
+      near = 1.1
+      fov = tall ? 60 : 50
+      const nose = 1.1 // metres ahead of the middle: inside the capsule
+      this.camera.position.set(s.x + Math.sin(s.tilt) * nose, s.y + Math.cos(s.tilt) * nose, 0)
+      this.camera.up.set(-Math.cos(s.tilt), Math.sin(s.tilt), 0)
+      this.camera.lookAt(s.x + Math.sin(s.tilt) * 100, s.y + Math.cos(s.tilt) * 100, 0)
+    } else if (mode === 'Onboard') {
       near = 0.3
       fov = 74
       const sin = Math.sin(s.tilt), cos = Math.cos(s.tilt)
@@ -515,10 +525,11 @@ export class View {
         want.set(landing ? 0.3 : 0.34, rise, 1).normalize().multiplyScalar(length * far)
         if (s.depot) { // both ships in the picture
           const apart = s.depot.x - s.x
-          target.x += apart / 2
+          const wheel = dragon && !kids && !tall ? 32 * THREE.MathUtils.smoothstep(apart, 15, 90) : 0 // from afar, shows the station's big wheel too
+          target.x += (apart + wheel) / 2
           target.y += (s.depot.y - s.y) / 2
           if (dragon) {
-            want.setLength(Math.max(length * far, (apart + 40) / (0.728 * this.camera.aspect)) * (kids ? 1.35 : 1))
+            want.setLength(Math.max(length * far, (apart + wheel + 40) / (0.728 * this.camera.aspect)) * (kids ? 1.35 : 1))
             if (kids) target.add(new THREE.Vector3(tall ? 0 : 0.09 * this.camera.aspect, tall ? -0.06 : -0.12, 0).multiplyScalar(want.length())) // clear of the big button
           }
           else { // one above the other, and clear of the flight display

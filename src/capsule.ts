@@ -611,53 +611,95 @@ export function buildStage(group: THREE.Object3D, y: number, crew: boolean) {
   addEngines(group as THREE.Group, 'merlinVacuum', engineLayout('upper'), y)
 }
 
-/** The space station. Its origin is the port Dragon flies to, on the west end; the modules run east.
- * The truss stands upright here, so its wings do not hide the docking from the side. */
+/** The space station. Its origin is the port Dragon flies to, on the west end; the hub runs east.
+ * The two wheels turn around the hub, which stays still for the docking: see `turnStation`. */
 export function buildStation() {
   const { white } = (shared ??= makeParts())
   const group = new THREE.Group()
-  const skin = new THREE.MeshStandardMaterial({
-    roughness: 0.5, metalness: 0.45, map: picture(1024, 512, (c) => { // rows of shield plates
-      c.fillStyle = '#c3c6c8'
-      c.fillRect(0, 0, 1024, 512)
-      for (let i = 0; i < 16; i++) for (let k = 0; k < 4; k++) {
-        const v = 176 + Math.random() * 44
-        c.fillStyle = `rgb(${v},${v},${v - 3})`
-        c.fillRect(i * 64 + 2, k * 128 + 2, 60, 124)
+  const plates = (c: CanvasRenderingContext2D) => { // rows of plates of all lengths, a few of them darker
+    c.fillStyle = '#a3a7ab'
+    c.fillRect(0, 0, 1024, 256)
+    for (let k = 0; k < 4; k++) for (let x = 0; x < 1024;) {
+      const long = Math.min(1024 - x, 48 + Math.floor(Math.random() * 5) * 32)
+      const v = Math.random() < 0.1 ? 150 : 194 + Math.random() * 14
+      c.fillStyle = `rgb(${v},${v + 1},${v + 3})`
+      c.fillRect(x + 0.75, k * 64 + 0.75, long - 1.5, 62.5)
+      x += long
+    }
+  }
+  const windows = [0, 1].flatMap((row) => Array.from({ length: 32 }, (_, i) => ({ x: i * 32 + 7, y: 62 + row * 84, lit: Math.random() < 0.72, warm: Math.random() < 0.8 })))
+  const tiled = (map: THREE.Texture, times: number) => {
+    map.wrapS = THREE.RepeatWrapping
+    map.repeat.x = times
+    return map
+  }
+  const hull = (times: number) => new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.4, map: tiled(picture(1024, 256, plates), times) })
+  const lit = (times: number) => new THREE.MeshStandardMaterial({
+    roughness: 0.5, metalness: 0.4, emissive: 0xffffff, emissiveIntensity: 1.6,
+    map: tiled(picture(1024, 256, (c) => {
+      plates(c)
+      c.fillStyle = '#14171b'
+      for (const row of [0, 1]) c.fillRect(0, 54 + row * 84, 1024, 64)
+    }), times),
+    emissiveMap: tiled(picture(1024, 256, (c) => {
+      c.fillStyle = '#000'
+      c.fillRect(0, 0, 1024, 256)
+      for (const w of windows) if (w.lit) {
+        c.fillStyle = w.warm ? '#ffcf8a' : '#bfe4ff'
+        c.fillRect(w.x, w.y, 18, 48)
       }
-      c.fillStyle = '#b08a3c'
-      for (let i = 0; i < 16; i += 4) for (let k = 0; k < 4; k++) c.fillRect(i * 64 + 26, k * 128 + 40, 12, 40) // handrails
-    }),
+    }), times),
   })
   const gold = new THREE.MeshStandardMaterial({ color: 0xa8772f, roughness: 0.55, metalness: 0.35 })
-  const module = (length: number, r = 2.15, ends = 0.55) => lathe([[0.001, 0], [r * 0.62, 0], [r, ends], [r, length - ends], [r * 0.62, length], [0.001, length]]).rotateZ(-Math.PI / 2) // from x = 0 to x = length
-  const across = (g: THREE.BufferGeometry, side: number) => g.rotateY(-side * Math.PI / 2)
+  const lamp = new THREE.MeshBasicMaterial({ color: 0x3cc4ff })
+  /** Bands turned around the hub's axis, one for each pair of [radius, x], with sharp edges between them. */
+  const bands = (points: [number, number][], sides = 48) =>
+    mergeGeometries(points.slice(1).map((p, i) => new THREE.LatheGeometry([points[i], p].map(([r, x]) => new THREE.Vector2(r, x)), sides).rotateZ(-Math.PI / 2)))
 
   // The port: a ring with its three petals on a dark, slanted cone
   add(group, lathe([[0.5, 0.05], [0.72, 0], [0.82, 0.05], [0.82, 0.6], [0.7, 0.62]]).rotateZ(-Math.PI / 2), white)
   add(group, new THREE.CircleGeometry(0.6, 40).rotateY(-Math.PI / 2), dark, 0.2)
+  const target = new THREE.Mesh(mergeGeometries([new THREE.RingGeometry(0.39, 0.42, 48), new THREE.PlaneGeometry(0.68, 0.07), new THREE.PlaneGeometry(0.07, 0.68)]).rotateY(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf1f4f5 })) // to aim at in the docking view
+  target.name = 'target'
+  target.position.x = 0.18
+  group.add(target)
   add(group, mergeGeometries([90, 210, 330].map((a) => box(0.34, 0.06, 0.4).translate(-0.12, 0.56, 0).rotateX(a * deg))), metal)
   add(group, lathe([[0.82, 0.6], [0.95, 0.7], [0.95, 1.2], [1.35, 2.7], [1.35, 3]]).rotateZ(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.75 }))
   add(group, mergeGeometries([0.7, 1.2, 2.7].map((x) => new THREE.TorusGeometry(x < 2 ? 0.97 : 1.36, 0.05, 8, 48).rotateY(Math.PI / 2).translate(x, 0, 0))), metal)
 
-  // Forward node with a laboratory on each side, then the main line of modules
-  add(group, mergeGeometries([module(6.7).translate(3, 0, 0), module(8.5).translate(10, 0, 0), module(5.5).translate(18.8, 0, 0), module(2.3, 1).translate(24.4, 0, 0), module(12.5, 2).translate(26.8, 0, 0), module(13, 2, 1.6).translate(39.4, 0, 0)]), skin)
-  add(group, mergeGeometries([across(module(6.8), 1).translate(6.4, 0, 2.2), across(module(11), -1).translate(6.4, 0, -2.2), module(4.2, 1.4).rotateZ(-Math.PI / 2).translate(21.5, -2.2, 0)]), skin)
-  add(group, mergeGeometries([9.85, 18.65, 24.35].map((x) => tube(1.35, 0.5).rotateZ(Math.PI / 2).translate(x, 0, 0))), metal)
+  // The hub, wide where the wheels turn on it
+  add(group, bands([[1.35, 3], [3.2, 4.8]]), white)
+  add(group, bands([[3.2, 4.8], [3.2, 10.5]]), lit(2))
+  add(group, bands([[3.2, 10.5], [2.1, 12], [2.1, 18], [4.2, 19.6], [4.2, 26.4], [2.1, 28], [2.1, 35.5], [3.2, 36.5], [3.2, 41.5], [2.1, 42.5], [2.1, 52], [3, 53], [3, 58], [1.4, 60], [0.001, 60]]), hull(2))
+  add(group, mergeGeometries([6.2, 9.2, 13.5, 16.5, 30, 33.5, 45, 50].map((x, i) => new THREE.TorusGeometry(i < 2 ? 3.22 : 2.12, 0.09, 8, 48).rotateY(Math.PI / 2).translate(x, 0, 0))), metal)
+  add(group, mergeGeometries(Array.from({ length: 48 }, (_, i) => { // tanks, boxes and pipes along the narrow parts
+    const [from, long] = [[12.4, 5.2], [28.4, 6.8], [43, 8.6]][i % 3]
+    const size = 0.5 + Math.random() * 1.3
+    return box(size, 0.3 + Math.random() * 0.5, 0.4 + Math.random() * 0.8).translate(from + size / 2 + Math.random() * (long - size), 2.2, 0).rotateX(Math.random() * Math.PI * 2)
+  })), metal)
+  add(group, mergeGeometries(Array.from({ length: 12 }, (_, i) => new THREE.SphereGeometry(0.09, 10, 8).translate(4.1, 2.62, 0).rotateX(i * 30 * deg))), lamp).castShadow = false // around the port
 
-  // Truss with its radiators and four pairs of solar wings
-  const TALL = 46, beamX = 14.2, beamZ = -4
-  const bars: THREE.BufferGeometry[] = []
-  for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) bars.push(box(0.22, TALL * 2, 0.22).translate(x, 0, z))
-  for (let k = -TALL; k < TALL; k += 2.3) {
-    const lean = Math.floor(k / 2.3) % 2 ? 1 : -1
-    for (const z of [-1.1, 1.1]) bars.push(box(0.12, 3.15, 0.12).rotateZ(lean * 0.76).translate(0, k + 1.15, z), box(2.2, 0.14, 0.14).translate(0, k, z))
-    bars.push(box(0.14, 0.14, 2.2).translate(1.1, k, 0), box(0.14, 0.14, 2.2).translate(-1.1, k, 0))
+  /** A wheel with windows on its rim and both faces, `r` metres to the middle of the rim. */
+  const wheel = (name: string, at: number, r: number, wide: number, spokes: number, hub: number) => {
+    const turning = new THREE.Group()
+    turning.name = name
+    turning.position.x = at
+    const high = wide * 0.72, half = wide / 2, cut = wide / 6
+    const out = r + high / 2, inn = r - high / 2, times = Math.round(r / 2.2)
+    add(turning, mergeGeometries([bands([[out, cut - half], [out, half - cut]], 160), bands([[out - cut, half], [inn + cut, half]], 160), bands([[inn + cut, -half], [out - cut, -half]], 160)]), lit(times))
+    add(turning, mergeGeometries([bands([[out, half - cut], [out - cut, half]], 160), bands([[inn + cut, half], [inn, half - cut], [inn, cut - half], [inn + cut, -half]], 160), bands([[out - cut, -half], [out, cut - half]], 160)]), hull(times))
+    const long = inn - hub + 0.4, middle = hub - 0.2 + long / 2, thick = wide * 0.24
+    const turned = (g: THREE.BufferGeometry, i: number) => g.rotateX((i * 2 * Math.PI) / spokes)
+    const each = (make: () => THREE.BufferGeometry) => mergeGeometries(Array.from({ length: spokes }, (_, i) => turned(make(), i)))
+    add(turning, each(() => mergeGeometries([box(thick, long, thick).translate(0, middle, 0), box(thick * 2, thick, thick * 2).translate(0, inn - thick / 2, 0), box(thick * 2, thick, thick * 2).translate(0, hub + thick / 2, 0)])), white)
+    add(turning, each(() => mergeGeometries([-1, 1].flatMap((x) => [-1, 1].map((z) => box(0.12, long, 0.12).translate(x * thick, middle, z * thick))))), metal) // rails for the lifts
+    add(turning, each(() => mergeGeometries([-1, 1].map((x) => box(0.04, long * 0.8, thick * 0.16).translate(x * (thick / 2 + 0.02), middle, 0)))), lamp).castShadow = false
+    group.add(turning)
   }
-  add(group, mergeGeometries(bars), metal, beamX, 0, beamZ)
-  add(group, mergeGeometries([-16, -8, 6, 14].map((k) => box(2.4, 3.2, 1.7).translate(0, k, 0))), white, beamX, 0, beamZ)
-  add(group, box(1.6, 1.6, 2.6), metal, beamX, 0, -2.4) // the strut to the laboratory
-  add(group, mergeGeometries([-10.5, 10.5].flatMap((k) => [-3.5, 0, 3.5].map((off) => box(0.1, 3.1, 13).translate(0, k + off, -8)))), white, beamX, 0, beamZ)
+  wheel('wheel', 23, 27, 6, 4, 4.2)
+  wheel('counter', 39, 15, 4, 3, 3.2)
+
+  // Solar wings at the far end, turned a little to show from the port and from the side
   const wing = picture(1024, 256, (c) => {
     c.fillStyle = '#6b4a1f'
     c.fillRect(0, 0, 1024, 256)
@@ -667,14 +709,14 @@ export function buildStation() {
     }
   })
   const cells = new THREE.MeshStandardMaterial({ map: wing, roughness: 0.35, metalness: 0.35, side: THREE.DoubleSide })
-  const masts: THREE.BufferGeometry[] = [], blankets: THREE.BufferGeometry[] = []
-  for (const k of [-43, -29, 29, 43]) for (const side of [-1, 1]) {
-    masts.push(box(34, 0.4, 0.4).translate(side * 18.4, k, 0), box(0.4, 10.4, 0.3).translate(side * 35.4, k, 0), box(0.5, 10.4, 0.5).translate(side * 2, k, 0))
-    for (const off of [-2.9, 2.9]) blankets.push(new THREE.PlaneGeometry(33, 4.5).translate(side * 18.7, k + off, 0))
-  }
-  add(group, mergeGeometries(masts), gold, beamX, 0, beamZ)
-  add(group, mergeGeometries(blankets), cells, beamX, 0, beamZ)
-  const old = [-1, 1].map((side) => new THREE.PlaneGeometry(3.4, 11).translate(0, side * 7.8, 0)) // the wings of the service module
-  add(group, mergeGeometries(old), cells, 45, 0, 0)
+  const wings = [45, 135, 225, 315].map((a) => (g: THREE.BufferGeometry) => g.rotateY(40 * deg).rotateX(a * deg).translate(55.5, 0, 0))
+  add(group, mergeGeometries(wings.flatMap((put) => [put(box(0.4, 31, 0.4).translate(0, 18, 0)), ...[7, 20, 33].map((y) => put(box(9.4, 0.3, 0.3).translate(0, y, 0)))])), gold)
+  add(group, mergeGeometries(wings.flatMap((put) => [-2.5, 2.5].map((x) => put(new THREE.PlaneGeometry(26, 4.4).rotateZ(Math.PI / 2).translate(x, 20, 0))))), cells)
   return group
+}
+
+/** Turns the station's wheels, `time` in seconds. */
+export function turnStation(station: THREE.Object3D, time: number) {
+  station.getObjectByName('wheel')!.rotation.x = time * 0.08
+  station.getObjectByName('counter')!.rotation.x = time * -0.12
 }

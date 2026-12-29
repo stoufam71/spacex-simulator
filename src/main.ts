@@ -115,7 +115,8 @@ function showTouches() {
 }
 
 const chasing = () => kids.ride ? !kids.quiet && /chase/i.test(kids.camera) : playing && /chase/i.test(CAMERAS[camera])
-const nextCamera = () => { camera = (camera + 1) % CAMERAS.length }
+const cameras = () => CAMERAS.length - (state.phase === 'docking' ? 0 : 1) // the docking view comes last
+const nextCamera = () => { camera = (camera + 1) % cameras() }
 const nextSpeed = () => { speeds.value = speeds.value === '8' ? '1' : String(Number(speeds.value) * 2) }
 
 function toMenu() {
@@ -320,6 +321,7 @@ function frame(now: number) {
     passed = kids.frame(dt)
     state = kids.ride.state
   }
+  camera = Math.min(camera, cameras() - 1) // from the docking view to Onboard when docking ends
   if (playing) {
     const urgent = updateHud(state, CAMERAS[camera], Number(speeds.value), warp()) && !state.result
     if (urgent && !wasUrgent) { sound.tone(880); sound.tone(1175, 0.12) }
