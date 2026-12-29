@@ -337,6 +337,19 @@ for (const assisted of [true, false])
     assert.equal(s.lost, 0)
   })
 
+for (const [id, part] of [['falcon', 'crew'], ['starship', 'launch'], ['starship', 'moon']] as const) for (const short of [false, true])
+  test(`${short ? 'short ' : ''}${part}: the climb is quick, and one turn to the marker is enough`, () => {
+    const s = startOf(id, part, true, 'climb')
+    let time = 0
+    while (!s.result && s.phase === 'climb') {
+      time += DT / timeWarp(s, short)
+      const off = guide(s).tilt - s.tilt
+      step(s, { ...idle, steer: !s.steered || (s.phaseTime < 20 && Math.abs(off) > 5 * deg) ? Math.sign(off) : 0 })
+    }
+    assert.ok(!s.result && s.orbitError < 3000, `${s.result?.title} ${s.orbitError}`)
+    assert.ok(time < (short ? 25 : 40), `${time} s`)
+  })
+
 test('launch and deploy: without steering, or with the engines off, the ship misses its orbit', () => {
   for (const engine of [false, true]) {
     const s = fly(startOf('starship', 'launch', true), (s) => s.phase === 'climb')

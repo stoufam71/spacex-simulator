@@ -5,7 +5,7 @@ import { closing, dockInput, fromDepot, guideMoon, onDepot, portOf } from './moo
 import { deg, VEHICLES, type VehicleId } from './vehicles.ts'
 import {
   airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, canSeparate, DT, dynamicPressure, fullThrust, gravity, mass,
-  DEORBIT_REACH, DEORBIT_TOLERANCE, aimOf, DEPLOY_TILT, EARTH, ORBIT_HEIGHT, ORBIT_SPEED, inOrbit, LEGS, legOf, linedUp, onEntry, onOrbit, onPad, satReady, pastOrbit, SAFE_SPIN, speed, step, type Input, type Part, type State,
+  DEORBIT_REACH, DEORBIT_TOLERANCE, aimOf, climbTilt, DEPLOY_TILT, inOrbit, LEGS, legOf, linedUp, onEntry, onOrbit, onPad, satReady, pastOrbit, SAFE_SPIN, speed, step, type Input, type Part, type State,
 } from './sim.ts'
 
 export interface Guide {
@@ -63,12 +63,7 @@ export function guide(s: State): Guide {
   }
 
   if (s.phase === 'climb') {
-    // Lean over just enough to be level at the right height when orbital speed is reached
-    const accel = (fullThrust(v, s.engines, s.y) * s.throttle) / m
-    const out = v.isp * 9.81 * v.vacuumGain
-    const left = Math.max(15, (out / accel) * (1 - Math.exp(-(1.08 * (ORBIT_SPEED - s.vx)) / out))) // seconds
-    const rise = (6 * (ORBIT_HEIGHT - s.y)) / left ** 2 - (4 * s.vy) / left + gravity(s.y) - s.vx ** 2 / (EARTH + s.y)
-    g.tilt = Math.acos(clamp(rise / accel, -0.4, 0.75))
+    g.tilt = climbTilt(s)
     if (!s.on) press(true, 'Press Space to restart the engines')
     else g.cue = s.vx > 6500 ? 'Nearly at orbital speed' : 'Follow the marker to orbit'
     return g

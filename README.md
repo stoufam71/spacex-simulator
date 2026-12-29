@@ -99,7 +99,7 @@ Starship has four:
 
 ## Difficulty
 
-- **Assisted:** you light the landing burn and the rocket brakes for you. Let go of `A` and `D` to stop drifting. Super Heavy and Starship hover above the arms until you hold `S` to lower them. The catch zone is wider and landing fuel lasts longer.
+- **Assisted:** you light the landing burn and the rocket brakes for you. Let go of `A` and `D` to stop drifting. On the climb to orbit, turn to the marker once and the ship follows it from there. Super Heavy and Starship hover above the arms until you hold `S` to lower them. The catch zone is wider and landing fuel lasts longer.
 - **Manual:** nothing steadies the rocket. You stop every turn, do all the braking and hold the hover yourself.
 
 Falcon 9 cannot hover in either mode. Even one engine at its lowest throttle pushes harder than the nearly empty booster weighs, so it has to reach zero speed just as it reaches the pad.

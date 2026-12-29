@@ -287,7 +287,7 @@ function frame(now: number) {
   last = now
   let passed = 0
   const short = lengths.value === 'short'
-  const warp = () => auto && !short ? 1 : timeWarp(state, short) // autopilot keeps to the chosen speed
+  const warp = () => auto && !short && state.phase !== 'climb' ? 1 : timeWarp(state, short) // autopilot keeps to the chosen speed, but the climb takes six minutes
   if (playing && !paused.open && !state.result) {
     const separated = state.upper !== null
     const { sats, phase, id, trunk, chutes, broken } = state

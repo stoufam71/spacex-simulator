@@ -57,6 +57,7 @@ export interface State {
   rcs: number // thruster firing on the way home, -1..1, positive turns east
   fins: number // how far a booster's grid fins are turned, -1..1, positive turns east
   hold: number // tilt the assisted autopilot holds
+  steered: boolean // the player has turned the ship during this climb
   prop: number
   on: boolean
   throttle: number
@@ -158,7 +159,7 @@ export function onPad(id: VehicleId, part: Part, assisted: boolean): State {
   const v = VEHICLES[id]
   return {
     id, part, from: LEGS[part][0], only: false, assisted, phase: 'pad', phaseTime: 0, t: 0,
-    x: 0, y: v.launchBase + v.ref, vx: 0, vy: 0, tilt: 0, spin: 0, rcs: 0, fins: 0, hold: 0,
+    x: 0, y: v.launchBase + v.ref, vx: 0, vy: 0, tilt: 0, spin: 0, rcs: 0, fins: 0, hold: 0, steered: false,
     prop: v.prop, on: false, throttle: 1, power: 0, engines: v.engines.ascent, auto: false, hovering: false,
     upper: null, impact: 0, impactAge: 0, pathError: 0, stress: 0, result: null,
     door: 0, sats: 0, lost: 0, burned: 0, gone: 0, sinceRelease: 0, burnMiss: 0, orbitError: 0,
@@ -248,7 +249,7 @@ function climbOn(s: State) {
   const id = s.id === 'falcon' ? 'upper' : s.part === 'moon' ? 'hls' : 'ship'
   const along = upperBase(s.id) - VEHICLES[s.id].ref + VEHICLES[id].ref
   Object.assign(s, {
-    id, x: u.x + Math.sin(u.tilt) * along, y: u.y + Math.cos(u.tilt) * along, vx: u.vx, vy: u.vy, tilt: u.tilt, hold: u.tilt, upper: null,
+    id, x: u.x + Math.sin(u.tilt) * along, y: u.y + Math.cos(u.tilt) * along, vx: u.vx, vy: u.vy, tilt: u.tilt, hold: u.tilt, steered: false, upper: null,
     prop: id === 'upper' ? VEHICLES.upper.prop : CLIMB_PROP, on: true, throttle: 1, power: id === 'upper' ? 0 : 1, sats: id === 'ship' ? SATS : 0, sinceRelease: RELEASE_TIME,
   })
   enter(s, 'climb')
@@ -290,6 +291,16 @@ export function predictImpact(s: State): number {
   return s.id === 'ship' && !s.on ? x + FLIP_DRIFT : x
 }
 
+/** Leans over just enough to be level at the right height when orbital speed is reached. */
+export function climbTilt(s: State): number {
+  const v = VEHICLES[s.id]
+  const accel = (fullThrust(v, s.engines, s.y) * s.throttle) / mass(s)
+  const out = v.isp * 9.81 * v.vacuumGain
+  const left = Math.max(15, (out / accel) * (1 - Math.exp(-(1.08 * (ORBIT_SPEED - s.vx)) / out))) // seconds
+  const rise = (6 * (ORBIT_HEIGHT - s.y)) / left ** 2 - (4 * s.vy) / left + gravity(s.y) - s.vx ** 2 / (EARTH + s.y)
+  return Math.acos(clamp(rise / accel, -0.4, 0.75))
+}
+
 /** How much faster than real time the game should run: long quiet stretches are sped up, more so in a short flight. */
 export function timeWarp(s: State, short = false): number {
   const v = VEHICLES[s.id]
@@ -299,7 +310,11 @@ export function timeWarp(s: State, short = false): number {
     if (s.prop < v.reserve * 1.7) return 2 // time to get ready for the separation
     return short ? 4 : 2 // not faster: a careless turn in thick air breaks the rocket
   }
-  if (s.phase === 'climb') return s.phaseTime < 8 ? 1 : (short ? 4 : 2) * (s.id === 'upper' ? 2 : 1) // the booster falls away in real time
+  if (s.phase === 'climb') {
+    if (s.phaseTime < 8) return 1 // the booster falls away in real time
+    if (s.assisted || Math.abs(s.spin) < 0.03) return short ? 24 : 12
+    return (short ? 4 : 2) * (s.id === 'upper' ? 2 : 1) // time to stop the turn yourself
+  }
   if (s.phase === 'reentry') return s.escaped ? quick : s.y > 75_000 || s.y < 30_000 ? (short ? 5 : 2) : short ? 3 : 1
   if (s.phase === 'splashdown') // quick on the way down, with time to get ready for each key
     return s.chutes === 2 ? (s.chuteAge > 8 && s.y > 60 ? (short ? 16 : 8) : 1) : s.chutes === 1 ? (s.chuteAge > 5 && s.y > 2600 ? (short ? 5 : 3) : 1) : short && s.y > 7000 ? 2 : 1
@@ -460,8 +475,10 @@ export function step(s: State, input: Input, dt = DT) {
       s.hold = clamp((0.4 * (input.steer * glideSpeed(s) - s.vx) * m) / Math.max(thrust, m), -most, most)
       want = clamp(1.6 * (s.hold - s.tilt), -0.2, 0.2)
     } else if (input.steer && s.phase !== 'staging' && !(s.phase === 'landing' && s.on && s.tilt * input.steer > lean)
-      && !(falling && (s.tilt - bellyFirst(s)) * input.steer > 20 * deg)) {
+      && !(falling && (s.tilt - bellyFirst(s)) * input.steer > 20 * deg)
+      && !(s.phase === 'climb' && (s.tilt - climbTilt(s)) * input.steer > 10 * deg)) {
       want = input.steer * rate
+      s.steered = true
       s.hold = s.tilt + (space ? (s.spin * Math.abs(s.spin)) / (1.6 * turn) : s.spin * 0.25)
     } else {
       if (s.phase === 'landing' && s.on) s.hold = 0
@@ -469,7 +486,7 @@ export function step(s: State, input: Input, dt = DT) {
       else if (inOrbit(s)) { // let go near the marker, and it settles there
         const marker = s.phase === 'deorbit' ? Math.sign(s.hold) * 90 * deg : s.phase === 'deploy' ? Math.round(s.hold / (90 * deg)) * 90 * deg : DEPLOY_TILT // with the door open the player may aim it up or down
         if (Math.abs(s.hold - marker) < 45 * deg) s.hold = marker
-      }
+      } else if (s.phase === 'climb' && s.steered && Math.abs(s.hold - climbTilt(s)) < 45 * deg) s.hold = climbTilt(s) // the same, and it follows the marker from there
       want = clamp(1.6 * (s.hold - s.tilt), -rate, rate)
       if (space) { // thrusters alone are weak: slow down early enough to stop at the angle
         const most = Math.sqrt(1.6 * turn * Math.abs(s.hold - s.tilt))
