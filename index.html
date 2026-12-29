@@ -7,6 +7,7 @@
   <meta name="description" content="Fly Falcon 9 or Super Heavy from liftoff to a pad landing or a tower catch, bring Starship back from space, or take Crew Dragon to the space station and home.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1016'/%3E%3Cpath d='M16 4c3 3 4 7 4 11v6h-8v-6c0-4 1-8 4-11z' fill='%23f2f4f5'/%3E%3Cpath d='M13 22h6l-3 7z' fill='%23ff8a2b'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/src/style.css">
+  <link rel="stylesheet" href="/src/kids.css">
 </head>
 <body>
   <canvas id="view" aria-label="3D view of the flight"></canvas>
@@ -133,7 +134,7 @@
           <label><input type="radio" name="speed" value="8"><span>8x</span></label>
         </fieldset>
       </div>
-      <div class="start"><button type="submit" class="go">Start flight</button><button type="button" id="look">View rockets</button></div>
+      <div class="start"><button type="submit" class="go">Start flight</button><button type="button" id="look">View rockets</button><button type="button" id="kids-open"></button></div>
       <p class="controls keyboard"><kbd>W</kbd><kbd>S</kbd> throttle <kbd>A</kbd><kbd>D</kbd> tilt <kbd>Space</kbd> engines <kbd>F</kbd> speed <kbd>C</kbd> camera <kbd>P</kbd> pause <kbd>R</kbd> retry <kbd>M</kbd> mute</p>
       <p class="fine">Fan-made game. Not affiliated with SpaceX.</p>
     </form>
@@ -158,6 +159,34 @@
       <p class="controls">Drag to rotate. Right-drag or two fingers to move. Scroll or pinch to zoom.</p>
       <div class="row"><button type="button" id="reset-view">Reset view</button><button type="button" id="leave" class="go">Back to menu</button></div>
     </form>
+  </main>
+
+  <main id="kids" hidden>
+    <div role="status"><button type="button" id="kids-say"><i data-icon="sound"></i><span></span></button></div>
+    <div id="kids-stars" role="img"></div>
+    <button type="button" class="round" id="kids-pause" data-icon="pause" data-label="pause"></button>
+    <button type="button" class="round" id="kids-home" data-icon="home" data-label="home"></button>
+    <div id="kids-cards">
+      <button type="button" data-ride="land"><img src="/src/kids/land.webp" alt=""><span></span></button>
+      <button type="button" data-ride="tower"><img src="/src/kids/tower.webp" alt=""><span></span></button>
+      <button type="button" data-ride="satellites"><img src="/src/kids/satellites.webp" alt=""><span></span></button>
+      <button type="button" data-ride="dragon"><img src="/src/kids/dragon.webp" alt=""><span></span></button>
+      <button type="button" data-ride="moon"><img src="/src/kids/moon.webp" alt=""><span></span></button>
+    </div>
+    <div id="kids-lang">
+      <button type="button" data-lang="en" lang="en">English</button>
+      <button type="button" data-lang="id" lang="id">Indonesia</button>
+    </div>
+    <div id="kids-confetti" aria-hidden="true"></div>
+    <button type="button" class="round" id="kids-camera" data-icon="camera" data-label="camera"></button>
+    <button type="button" class="pad" id="kids-go"><b><i></i><span></span></b></button>
+    <dialog id="kids-paused">
+      <button type="button" class="pad" id="kids-play"><b><i data-icon="play"></i><span data-word="play"></span></b></button>
+      <div>
+        <button type="button" id="kids-quit"><i class="round" data-icon="home"></i><span data-word="home"></span></button>
+        <button type="button" id="kids-sound"><i class="round" data-icon="sound"></i><span data-word="sound"></span></button>
+      </div>
+    </dialog>
   </main>
 
   <dialog id="paused">

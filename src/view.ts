@@ -21,7 +21,7 @@ import { VEHICLES, type VehicleId } from './vehicles.ts'
 
 const LOWEST = -1, HIGHEST = 1.45 // how far the chase camera can go below and above the rocket, radians
 export const CAMERAS = ['Chase', 'Steady chase', 'Ground', 'Steady ground', 'Onboard'] as const
-export type CameraMode = (typeof CAMERAS)[number] | 'Menu'
+export type CameraMode = (typeof CAMERAS)[number] | 'Menu' | 'Kids chase' | 'Steady kids chase'
 
 const clamp = THREE.MathUtils.clamp
 type ModelId = VehicleId | `${VehicleId}-${Top}`
@@ -443,6 +443,7 @@ export class View {
   private aim(s: State, rocket: Rocket, dt: number, mode: CameraMode, power: number, sun: THREE.Vector3) {
     const v = VEHICLES[s.id]
     const ground = mode === 'Ground' || mode === 'Steady ground'
+    const kids = mode === 'Kids chase' || mode === 'Steady kids chase'
     const cut = mode !== this.lastMode
     this.lastMode = mode
     // Glide to the new framing when the stages part and when the landing starts
@@ -511,20 +512,26 @@ export class View {
           const apart = s.depot.x - s.x
           target.x += apart / 2
           target.y += (s.depot.y - s.y) / 2
-          if (dragon) want.setLength(Math.max(length * far, (apart + 40) / (0.728 * this.camera.aspect)))
+          if (dragon) {
+            want.setLength(Math.max(length * far, (apart + 40) / (0.728 * this.camera.aspect)) * (kids ? 1.35 : 1))
+            if (kids) target.add(new THREE.Vector3(tall ? 0 : 0.09 * this.camera.aspect, tall ? -0.06 : -0.12, 0).multiplyScalar(want.length())) // clear of the big button
+          }
           else { // one above the other, and clear of the flight display
             const room = tall ? above * 0.85 : 0.55, high = s.y - s.depot.y
             want.set(-0.3, 0.36, 1).setLength(Math.max((Math.abs(apart) + 70) / (0.728 * this.camera.aspect), (high + 26) / (0.728 * room)))
             if (!tall) target.y -= want.length() * 0.05
           }
         }
-        if (!tall) target.y -= length * (this.drop + 0.07 * pad)
+        if (kids && s.door > 0) { // close to the door, from its sunny side
+          target.set(baseX(s) - v.radius * 2.2, baseY(s) + SLOT.y - 3, 0)
+          want.set(-0.55, 0.5, 1).setLength(tall ? 84 : 46)
+        } else if (!tall) target.y -= length * (this.drop + 0.07 * pad)
       }
       if (cut) this.offset.copy(want)
       if (!ground) {
         this.offset.lerp(want, glide)
         this.camera.position.copy(target)
-        if (mode === 'Chase' || mode === 'Steady chase') {
+        if (kids || mode === 'Chase' || mode === 'Steady chase') {
           if (this.homing) {
             const left = calm.matches ? 0 : Math.exp(-dt * 6)
             this.across *= left
@@ -546,7 +553,7 @@ export class View {
     const air = Math.min(1, airAt(s) / 1.2)
     this.shake *= Math.exp(-dt * 1.8)
     const thrust = (fullThrust(v, s.engines, s.y) * power) / 7.6e6 // 1 is a Falcon 9 liftoff, about 10 a Super Heavy one
-    const amount = calm.matches || mode === 'Steady chase' || mode === 'Steady ground' ? 0 : (thrust ** 0.4 * 0.001 * (0.25 + air) + s.stress ** 3 * 0.004 * (s.result ? 0 : 1) + this.shake * 0.02) * (mode === 'Menu' ? 0 : fov / 40)
+    const amount = calm.matches || mode.startsWith('Steady') ? 0 : (thrust ** 0.4 * 0.001 * (0.25 + air) + s.stress ** 3 * 0.004 * (s.result ? 0 : 1) + this.shake * 0.02) * (mode === 'Menu' ? 0 : fov / 40)
     const t = this.time * 23
     this.camera.rotateX(amount * (Math.sin(t * 1.3) + Math.sin(t * 2.9 + 1)))
     this.camera.rotateY(amount * (Math.sin(t * 1.7 + 2) + Math.sin(t * 3.1)))

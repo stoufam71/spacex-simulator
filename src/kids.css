@@ -1,0 +1,90 @@
+/* Kids' rides. Sizes hang on the font size, so everything grows and shrinks together. */
+@font-face { font-family: Fredoka; src: url(./kids/fredoka.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+/* In the bar that stays in view on phones, on a line of its own */
+.start:has(#kids-open) { flex-wrap: wrap; }
+#kids-open { flex: 1 0 100%; border-color: transparent; background: #ffc42e; color: #14213d; font: 600 19px Fredoka, "Arial Rounded MT Bold", system-ui, sans-serif; }
+#kids-open:hover { background: #ffd35f; }
+#kids {
+  --ink: #14213d; --sun: #ffc42e;
+  --top: max(.9em, env(safe-area-inset-top)); --right: max(.9em, env(safe-area-inset-right)); --bottom: max(.9em, env(safe-area-inset-bottom)); --left: max(.9em, env(safe-area-inset-left));
+  position: fixed; inset: 0; z-index: 5; color: var(--ink); pointer-events: none;
+  font: 600 clamp(22px, min(4.9vh, 3.4vw), 44px)/1.1 Fredoka, "Arial Rounded MT Bold", system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+#kids button { padding: 0; border: 0; background: none; color: inherit; pointer-events: auto; touch-action: manipulation; }
+#kids :focus-visible { outline: .1em solid #fff; outline-offset: .1em; box-shadow: 0 0 0 .3em var(--ink); }
+#kids i, #kids svg { display: block; }
+#kids #kids-say { position: absolute; top: var(--top); left: var(--left); display: flex; align-items: center; gap: .45em; min-height: 2em; padding: .3em .95em .3em .8em; border-radius: 1em; }
+#kids #kids-say, #kids .round { background: #fff; }
+#kids-say i { width: 1em; flex: none; }
+#kids .round { display: grid; place-items: center; width: 2em; height: 2em; border-radius: 50%; }
+#kids .round svg { width: 50%; }
+#kids-pause, #kids-home { position: absolute; top: var(--top); right: var(--right); }
+#kids #kids-camera { position: absolute; bottom: var(--bottom); left: var(--left); width: 2.7em; height: 2.7em; }
+#kids #kids-camera.steady { background: var(--sun); }
+#kids-stars { position: absolute; top: calc(var(--top) + .4em); right: calc(var(--right) + 2.75em); display: flex; gap: .45em; }
+#kids-stars svg { width: 1.2em; overflow: visible; fill: rgba(20, 33, 61, .6); stroke: #fff; stroke-width: 7; stroke-linejoin: round; }
+#kids-stars .on { fill: var(--sun); stroke: #c78a00; animation: kids-pop .5s; }
+@keyframes kids-pop { 40% { transform: scale(1.5); } }
+
+/* The landing pad button. --left is the share of the time that is left. */
+#kids .pad { width: 6.4em; height: 6.4em; border-radius: 50%; padding: .28em; background: #343d4c; box-shadow: 0 .36em 0 #1d212b; }
+#kids-go { --time: 1; position: absolute; right: var(--right); bottom: calc(var(--bottom) + .36em); }
+#kids .pad::before { content: ""; position: absolute; inset: .28em; border-radius: 50%; background: conic-gradient(#fff calc(var(--time, 1) * 1turn), #646a78 0); }
+#kids-play { position: relative; }
+#kids .pad b { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15em; width: calc(100% - .66em); height: calc(100% - .66em); margin: auto; border-radius: 50%; border: .08em solid #343d4c; background: var(--sun); box-shadow: inset 0 -.28em 0 #c78a00; font-weight: 600; }
+#kids .pad b i { width: 2.2em; }
+#kids .pad:active b { transform: translateY(.1em); box-shadow: none; }
+#kids .pad.wait b { background: #aab4c6; box-shadow: inset 0 -.28em 0 #8590a5; }
+#kids .pad.wait::before { background: #646a78; }
+#kids .pad:not(.wait) b i { animation: kids-nudge 1s infinite; }
+@keyframes kids-nudge { 50% { transform: scale(1.12); } }
+
+/* Picking a ride */
+#kids.picking { background: linear-gradient(#5b8fb0, #efe3c0); pointer-events: auto; overflow: auto; }
+#kids:not(.picking) :is(#kids-cards, #kids-lang), #kids.picking :is(#kids-stars, #kids-pause, #kids-camera, #kids-go) { display: none; }
+#kids:not(.picking, .done) #kids-home, #kids.done :is(#kids-pause, #kids-camera), #kids:not(.done) #kids-confetti { display: none; }
+#kids-cards { position: absolute; inset: calc(var(--top) + 3.2em) var(--right) calc(var(--bottom) + 2.7em) var(--left); display: grid; grid-template-columns: repeat(5, 1fr); gap: .45em; }
+#kids #kids-cards button { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: .22em; border-radius: .6em; background: #fff; }
+#kids-cards img { flex: 1; min-height: 0; width: 100%; object-fit: cover; border-radius: .42em; }
+[data-ride=land] img, [data-ride=moon] img { object-position: bottom; }
+#kids-cards span { display: grid; place-items: center; min-height: 2.5em; font-size: .72em; }
+#kids-cards button:hover { transform: translateY(-.1em); }
+#kids.loading { pointer-events: none; }
+#kids.loading button { pointer-events: none; }
+#kids.loading > *, #kids.loading #kids-cards button:not(.chosen) { opacity: .25; transition: opacity .2s; }
+#kids.loading > #kids-cards { opacity: 1; }
+#kids.loading .chosen { animation: kids-rock .8s ease-in-out infinite; }
+@keyframes kids-rock { 25% { transform: rotate(-3deg) scale(1.03); } 75% { transform: rotate(3deg) scale(1.03); } }
+#kids-lang { position: absolute; bottom: var(--bottom); left: 50%; transform: translateX(-50%); display: flex; padding: .15em; border-radius: 1.2em; background: rgba(255, 255, 255, .55); font-size: .8em; }
+#kids #kids-lang button { min-height: 2em; padding: 0 1em; border-radius: 1em; }
+#kids #kids-lang [aria-pressed=true] { background: #fff; }
+
+/* The end of a ride */
+#kids.done #kids-stars { top: calc(var(--top) + 2.6em); right: auto; left: var(--left); }
+#kids.done #kids-stars svg { width: 3em; }
+#kids-confetti { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
+#kids-confetti i { position: absolute; top: -1em; width: .3em; height: .5em; border-radius: .06em; animation: kids-fall 4s linear both; }
+@keyframes kids-fall { to { transform: translateY(calc(100vh + 2em)) rotate(3turn); } }
+
+#kids dialog { inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; border: 0; background: rgba(20, 33, 61, .72); color: #fff; pointer-events: auto; }
+#kids dialog[open] { display: grid; place-content: center; justify-items: center; gap: 1.2em; }
+#kids-play { color: var(--ink) !important; }
+#kids dialog div { display: flex; gap: 1.6em; }
+#kids dialog div .round { margin: 0 auto .3em; }
+#kids dialog div span { font-size: .6em; }
+#kids-sound[aria-pressed=false] { opacity: .5; }
+
+@media (orientation: portrait) {
+  #kids { font-size: clamp(20px, 5.6vw, 40px); --top: max(.9em, env(safe-area-inset-top)); --left: max(.7em, env(safe-area-inset-left)); --right: max(.7em, env(safe-area-inset-right)); }
+  #kids .round { width: 2.35em; height: 2.35em; }
+  #kids #kids-say { max-width: calc(100vw - 3.8em); padding: .3em .7em .3em .6em; gap: .35em; text-align: left; }
+  #kids .pad { width: 7.4em; height: 7.4em; }
+  #kids #kids-camera { width: 3.2em; height: 3.2em; }
+  #kids:not(.done) #kids-stars { top: calc(var(--top) + 2.6em); right: auto; left: calc(var(--left) + .3em); }
+  #kids.done #kids-stars svg { width: 2.3em; }
+  #kids-cards { grid-template: repeat(3, 1fr) / 1fr 1fr; }
+  #kids-cards button:last-child { grid-column: 1 / -1; width: calc(50% - .22em); justify-self: center; }
+  #kids-cards span { min-height: 1.8em; }
+}
+@media (prefers-reduced-motion: reduce) { #kids *, #kids .pad:not(.wait) b i { animation: none; } #kids-confetti { display: none; } }

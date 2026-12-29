@@ -3,6 +3,7 @@ import { canEscape } from './dragon.ts'
 import { fly, pilot, startOf } from './guidance.ts'
 import { Hangar, MODELS } from './hangar.ts'
 import { $, forTouch, LEG_NAMES, phaseName, phasesOf, resetHud, showResult, updateHud } from './hud.ts'
+import { KidsScreen } from './kidsScreen.ts'
 import { airAt, DT, dynamicPressure, LEGS, onPad, step, timeWarp, type Input, type Leg, type Part, type State } from './sim.ts'
 import type { VehicleId } from './vehicles.ts'
 import { CAMERAS, View } from './view.ts'
@@ -10,6 +11,7 @@ import { CAMERAS, View } from './view.ts'
 const view = new View($<HTMLCanvasElement>('view'))
 const hangar = new Hangar($<HTMLCanvasElement>('view'), $('hangar'), view.reflections)
 const sound = new Sound()
+const kids = new KidsScreen(view, sound, toMenu)
 const setup = $<HTMLFormElement>('setup')
 const models = $<HTMLFormElement>('models')
 const paused = $<HTMLDialogElement>('paused')
@@ -112,7 +114,7 @@ function showTouches() {
   for (const b of $('pads').querySelectorAll<HTMLElement>('[data-key]')) b.classList.toggle('down', keys.includes(b.dataset.key!))
 }
 
-const chasing = () => playing && /chase/i.test(CAMERAS[camera])
+const chasing = () => kids.ride ? !kids.quiet && /chase/i.test(kids.camera) : playing && /chase/i.test(CAMERAS[camera])
 const nextCamera = () => { camera = (camera + 1) % CAMERAS.length }
 const nextSpeed = () => { speeds.value = speeds.value === '8' ? '1' : String(Number(speeds.value) * 2) }
 
@@ -165,6 +167,7 @@ function look(open: boolean) {
 }
 
 $('look').addEventListener('click', () => look(true))
+$('kids-open').addEventListener('click', () => { $('menu').hidden = true; kids.show() })
 $('leave').addEventListener('click', () => look(false))
 $('reset-view').addEventListener('click', () => hangar.reset())
 models.addEventListener('change', showModel)
@@ -181,6 +184,7 @@ $('menu-button').addEventListener('click', toMenu)
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return
   if (e.code === 'KeyM' && !e.repeat) sound.setMuted(!sound.muted)
+  if (kids.key(e)) return
   if (!e.repeat) typed = (typed + e.code.slice(-1)).slice(-4)
   if (typed === 'AUTO') {
     typed = ''
@@ -203,8 +207,8 @@ addEventListener('keydown', (e) => {
   held.add(e.code)
 })
 addEventListener('keyup', (e) => held.delete(e.code))
-addEventListener('blur', () => { letGo(); pause() })
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
+addEventListener('blur', () => { letGo(); pause(); kids.pause() })
+document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); kids.pause() } })
 
 // Touch screens get buttons on the screen. They stand for the same keys.
 function useTouch() {
@@ -312,12 +316,16 @@ function frame(now: number) {
       showResult(state)
     }
   }
+  if (kids.ride) {
+    passed = kids.frame(dt)
+    state = kids.ride.state
+  }
   if (playing) {
     const urgent = updateHud(state, CAMERAS[camera], Number(speeds.value), warp()) && !state.result
     if (urgent && !wasUrgent) { sound.tone(880); sound.tone(1175, 0.12) }
     wasUrgent = urgent
   }
-  sound.update(state.result ? view.burn : state.power, Math.sqrt(state.engines || 0.5), airAt(state) / 1.225, state.result ? 0 : dynamicPressure(state), !playing || paused.open)
+  sound.update((state.result ? view.burn : state.power) * (kids.ride ? 0.4 : 1), Math.sqrt(state.engines || 0.5), airAt(state) / 1.225, state.result ? 0 : dynamicPressure(state), kids.ride ? kids.quiet : !playing || paused.open)
   $('escape-key').hidden = $('escape-hint').hidden = !canEscape(state)
   document.body.classList.toggle('chasing', chasing())
   $('tap-view').hidden = !chasing() || !view.turned
@@ -329,7 +337,7 @@ function frame(now: number) {
     b.ariaCurrent = now
   }
   if (looking) view.renderHangar(hangar, dt)
-  else view.render(state, dt, passed, playing ? CAMERAS[camera] : 'Menu')
+  else view.render(state, dt, passed, kids.ride ? kids.camera : playing ? CAMERAS[camera] : 'Menu')
 }
 
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch')
@@ -339,4 +347,4 @@ let last = performance.now()
 requestAnimationFrame(frame)
 
 if (import.meta.env.DEV)
-  Object.assign(window, { game: { view, hangar, get state() { return state }, set auto(on: boolean) { setAuto(on) }, set camera(i: number) { camera = i }, skip: (until: (s: State) => boolean) => fly(state, until) } })
+  Object.assign(window, { game: { view, hangar, kids, get state() { return state }, set auto(on: boolean) { setAuto(on) }, set camera(i: number) { camera = i }, skip: (until: (s: State) => boolean) => fly(state, until) } })

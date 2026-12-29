@@ -58,6 +58,10 @@ The message at the top of the screen tells you what to do next.
 
 Flight buttons appear on touch screens: tilt under the left thumb, throttle and **Engine** under the right, with speed, camera and pause at the top. Drag the picture to turn the Chase camera, and tap **Reset view** to put it back. Phones and tablets work either way round.
 
+## Kids' rides
+
+**Kids' rides** in the menu is for children of about 4 to 7, in English or Indonesian. The autopilot flies, and one big button does the exciting parts: launch, split, turn, land, catch, send a satellite, park, open the parachutes. The white ring around the button shows the time left. If it runs out, the game helps and the ride goes on, so nothing can crash. There are five rides, each with three stars. Every sentence is read aloud if the device has a voice for that language: tap the speech bubble to hear it again. The camera button changes the view, and turns yellow for the steady views, which don't shake. Drag the picture to look around the rocket; the camera button puts the view straight again.
+
 ## Rocket viewer
 
 **View rockets** in the menu shows each model up close: Falcon 9, its booster with the legs out, Falcon 9 with Crew Dragon, Crew and Cargo Dragon, the full Starship stack, Super Heavy, Starship and the Moon lander. Drag to rotate, right-drag or use two fingers to move, scroll or pinch to zoom.
@@ -123,6 +127,7 @@ Built with TypeScript, [Three.js](https://threejs.org) and Vite. The rockets, la
 |---|---|
 | `sim.ts` | Flight physics, mission phases, landing rules and scoring |
 | `vehicles.ts` | Rocket data: mass, thrust, engines, limits |
+| `kids.ts`, `kidsScreen.ts`, `kids.css`, `kids/` | Kids' rides: the rides and their words, the screen, and its icons, pictures and font (Fredoka, Open Font License) |
 | `guidance.ts` | On-screen hints, mission start points and the autopilot |
 | `main.ts` | Menu, keys and the frame loop |
 | `hud.ts` | Flight display and result card |
