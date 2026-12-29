@@ -81,20 +81,27 @@ const flown = () => canvasTexture(1024, 1024, (c) => {
   }
 })
 
-/** SPACEX: corners, across and down, each letter 1 by 1. */
-export const letters = [
-  [[1, 0, 0, 0, 0, 0.5, 1, 0.5, 1, 1, 0, 1]], [[0, 1, 0, 0, 1, 0, 1, 0.6, 0.2, 0.6]], [[0, 1, 0.55, 0, 1, 1]],
-  [[1, 0, 0, 0, 0, 1, 1, 1]], [[1, 0, 0, 0, 0, 1, 1, 1], [0.2, 0.5, 0.95, 0.5]], [[0, 0, 1, 1], [-0.08, 1, 0.4, 0.45, 1.15, -0.12]],
+/** SpaceX's wordmark: the middle of each letter and its outline, 30.7 high from y = 18.6 down. The X's tail runs on to x = 399. */
+export const letters: [number, string][] = [
+  [23.8, 'M37.5 30.5H10.9v-6.6h34.3c-.9-2.8-3.8-5.4-8.9-5.4H11.4c-5.7 0-9 2.1-9 6.7v4.9c0 4 3.4 6.3 8.4 6.3h26.9v7H1.5c.9 3.8 3.8 5.8 9 5.8h27.1c5.7 0 8.5-2.2 8.5-6.9v-4.9c0-4.3-3.3-6.6-8.6-6.9z'],
+  [81, 'M91.8 18.6H59v30.7h9.3V37.5h24.2c6.7 0 10.4-2.3 10.4-7.7v-3.4c-.1-5-4.3-7.8-11.1-7.8zm3 9.8c0 2.2-.4 3.4-4 3.4H68.3l.1-8h22c4 0 4.5 1.2 4.5 3.3v1.3z'],
+  [131.3, 'M129.9 17.3L124.3 24.2 133.8 37.3H114L109.1 42.5H137.7L142.6 49.3H153.6z'],
+  [183.7, 'M171.4 23.9h34.8c-.9-3.6-4.4-5.4-9.4-5.4h-26c-4.5 0-8.8 1.8-8.8 6.7v17.2c0 4.9 4.3 6.7 8.8 6.7h26.3c6 0 8.1-1.7 9.1-5.8h-34.8V23.9z'],
+  [239.9, 'M228.3 43.5V34.1H247V28.9H218.9V49.3H260.4V43.5zM219.9 18.6h41.9v5.4h-41.9z'],
+  [299.5, 'M287.6 18.6H273l17.2 12.6c2.5-1.7 5.4-3.5 8-5l-10.6-7.6zm21.2 15.7c-2.5 1.7-5 3.6-7.4 5.4l13 9.5h14.7l-20.3-14.9zM399 .7c-80 4.6-117 38.8-125.3 46.9l-1.7 1.6h14.8C326.8 9.1 384.3 2 399 .7z'],
 ]
 
-/** The blue lettering down the tank with the flag and F9 above it, 2.4 m wide, from the picture on SpaceX's Falcon 9 page. */
-const lettering = () => picture(2.4, 19, (c) => {
-  c.strokeStyle = '#1f3d78'
-  c.lineWidth = 0.2
-  letters.forEach((lines, i) => {
-    c.beginPath()
-    for (const line of lines) for (let k = 0; k < line.length; k += 2) c[k ? 'lineTo' : 'moveTo'](0.58 + line[k] * 1.24, 8.9 + i * 1.62 + line[k + 1] * 0.88)
-    c.stroke()
+/** The blue lettering down the tank with the flag and F9 above it, from the picture on SpaceX's Falcon 9 page: letters 1.1 m wide, 1.54 m apart. */
+const MARKS = { wide: 3.7, middle: 1.2 } // metres around the hull: the X's tail reaches far past the column
+const lettering = () => picture(MARKS.wide, 19, (c) => {
+  c.fillStyle = '#14264d'
+  letters.forEach(([middle, shape], i) => {
+    c.save()
+    c.translate(MARKS.middle, 9.9 + i * 1.54)
+    c.scale(0.0246, 0.0246)
+    c.translate(-middle, -18.6)
+    c.fill(new Path2D(shape))
+    c.restore()
   })
   flag(c, 0.3, 1.9, 1.9)
   c.strokeStyle = '#26282b' // F9
@@ -108,7 +115,7 @@ const lettering = () => picture(2.4, 19, (c) => {
   c.moveTo(0.35, 0.05); c.quadraticCurveTo(0.6, 0.7, 1.15, 0.95); c.quadraticCurveTo(1.05, 0.7, 0.35, 0.05)
   c.moveTo(0.75, 0.42); c.quadraticCurveTo(1.2, 0.75, 1.9, 0.72); c.lineTo(2.1, 0.9); c.quadraticCurveTo(1.9, 0.5, 0.75, 0.42)
   c.fill()
-}, 100)
+}, 160)
 
 const steel = (rings: number) => {
   const paint = (rough: boolean) => canvasTexture(1024, 2048, (c) => {
@@ -665,7 +672,7 @@ export function buildRocket(id: VehicleId, load?: Top): Rocket {
     const hull = new THREE.MeshStandardMaterial({ map: flown(), roughness: 0.5, metalness: 0.05 })
     add(booster, new THREE.CylinderGeometry(r, r, F9.joint - F9.skirt, 64, 1, true), hull, 0, (F9.joint + F9.skirt) / 2)
     const marks = new THREE.MeshStandardMaterial({ map: lettering(), transparent: true, opacity: 0.92, roughness: 0.5, depthWrite: false })
-    for (const angle of [Math.PI / 2, -Math.PI / 2]) add(booster, new THREE.CylinderGeometry(r + 0.012, r + 0.012, 19, 12, 1, true, angle - 1.2 / r, 2.4 / r), marks, 0, 29.4).castShadow = false
+    for (const angle of [Math.PI / 2, -Math.PI / 2]) add(booster, new THREE.CylinderGeometry(r + 0.012, r + 0.012, 19, 20, 1, true, angle - MARKS.middle / r, MARKS.wide / r), marks, 0, 29.4).castShadow = false
     // Open interstage: the upper engine sits inside it, over the dome of the tank
     add(booster, lathe([[r + 0.03, F9.joint], [r + 0.03, L], [r - 0.08, L], [r - 0.08, F9.joint]]), dark)
     add(booster, lathe(nose(r - 0.08, F9.joint, 1)), metal)

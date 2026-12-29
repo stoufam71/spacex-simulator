@@ -213,12 +213,9 @@ const skin = (cargo: boolean) => picture(4096, 2048, (c) => {
   })
   if (!cargo) on(HATCH, 3.08, () => {
     c.fillStyle = '#1b2c55'
-    letters.slice(0, 5).forEach((strokes, i) => strokes.forEach((s) => line('#1b2c55', 2.7, () => {
-      for (let k = 0; k < s.length; k += 2) c[k ? 'lineTo' : 'moveTo'](-55 + i * 18.6 + s[k] * 13.5, -5.7 + s[k + 1] * 11.4)
-    })))
-    c.translate(51, -0.7)
-    c.scale(0.7, 0.7)
-    c.fill(X)
+    c.scale(0.34, 0.34)
+    c.translate(-165, -34)
+    for (const [, shape] of letters) c.fill(new Path2D(shape))
   })
   for (const a of [249, 291]) on(a, 0.92, () => {
     line('rgba(60,66,74,.8)', 1, () => c.roundRect(-15, -23, 30, 46, [3, 12, 12, 3]))
