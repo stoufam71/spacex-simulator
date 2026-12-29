@@ -462,7 +462,7 @@ export class View {
     const glide = cut ? 1 : 1 - Math.exp(-dt * 1.3)
     const dragon = s.id === 'dragon'
     this.frame += ((dragon ? roomFor(s) : returning(s) ? v.length : rocket.stackLength) - this.frame) * glide
-    this.drop += ((s.phase === 'landing' || s.phase === 'touchdown' || s.phase === 'splashdown' || (s.phase === 'descent' && s.id !== 'ship') ? 0.22 : 0) - this.drop) * glide // keeps the engines above the flight display
+    this.drop += ((s.phase === 'landing' || s.phase === 'touchdown' || s.phase === 'splashdown' || (s.phase === 'descent' && s.id !== 'ship') ? 0.22 : 0) - this.drop) * glide // leaves room for the flames
     const length = this.frame
     this.shift *= cut ? 0 : 1 - glide
     const middle = (dragon ? Math.max(0.6, length / 2 - OVER) : length / 2 - v.ref) + this.shift
@@ -546,7 +546,7 @@ export class View {
           const along = SLOT.y - 3, beside = v.radius * 2.2, sin = Math.sin(s.tilt), cos = Math.cos(s.tilt)
           target.set(baseX(s) + along * sin - beside * cos, baseY(s) + along * cos + beside * sin, 0)
           want.set(-0.55, 0.5, 1).setLength(tall ? 84 : 46)
-        } else if (!tall) target.y -= length * (this.drop + 0.07 * pad)
+        } else if (!tall) target.y -= length * (this.drop * (kids ? 1 : 0.4) + 0.07 * pad)
       }
       if (cut) this.offset.copy(want)
       if (!ground) {
