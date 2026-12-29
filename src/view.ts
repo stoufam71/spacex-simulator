@@ -20,6 +20,7 @@ import { noiseTexture, Sky, SUN } from './sky.ts'
 import { VEHICLES, type VehicleId } from './vehicles.ts'
 
 const LOWEST = -1, HIGHEST = 1.45 // how far the chase camera can go below and above the rocket, radians
+const CLOSEST = 0.6 // of the framed length: how near the chase camera may come
 export const CAMERAS = ['Chase', 'Steady chase', 'Ground', 'Steady ground', 'Onboard', 'Docking view'] as const // the last one is only for docking
 export type CameraMode = (typeof CAMERAS)[number] | 'Menu' | 'Kids chase' | 'Steady kids chase'
 
@@ -44,6 +45,7 @@ export class View {
   private across = 0 // how far the player has turned the chase camera
   private up = 0
   private homing = true
+  private zoomed = 1 // how much farther than usual the player has moved the chase camera
   private camera = new THREE.PerspectiveCamera(40, 1, 1, 120_000)
   private composer: EffectComposer
   private pass = new RenderPass(this.scene, this.camera)
@@ -65,9 +67,9 @@ export class View {
   private thrusters = Object.entries(pushers(VEHICLES.hls.radius)).map(([way, places]) => ({ way, jets: new Gas(this.noise, places, 9, MOUTH.hls, 0.9) }))
   private station: THREE.Group | null = null
   private phase: State['phase'] = 'pad'
+  private resumed = -Infinity // changes when a short flight cuts a quiet stretch
   private models = new Map<ModelId, { rocket: Rocket; site: Site; plume: Plume; upperPlume: Plume; turn: Gas[]; plasma: Plasma; wake: Wake; capsule?: { escape: Nozzles; brake: Gas; drift: { way: string; jets: Gas }[] } }>()
   private flash = 0
-  private resumed = -Infinity // changes when a short flight cuts a quiet stretch
   private shake = 0
   private time = 0
   private emit = 0
@@ -234,9 +236,9 @@ export class View {
     if (s.part !== 'full' && (s.id === 'falcon' || s.id === 'upper')) for (const id of ['upper', 'dragon'] as const) this.model(modelOf(s, id))
     this.shown = name
     this.phase = s.phase
+    this.resumed = s.resumed
     this.dropped = this.failed = null
     this.shift = 0
-    this.resumed = s.resumed
     for (const [id, m] of this.models) {
       m.rocket.booster.visible = m.rocket.upper.visible = m.site.group.visible = id === name
       const riding = m.rocket.upper.getObjectByName('dragon')
@@ -444,13 +446,20 @@ export class View {
     this.up = clamp(this.up + up, LOWEST - rise, HIGHEST - rise)
   }
 
+  /** Moves the chase camera out (above 1) or in (below 1). It stays there until reset. */
+  zoom(by: number) {
+    this.homing = false
+    this.zoomed = clamp(this.zoomed * by, Math.min(1, (CLOSEST * this.frame) / this.offset.length()), 4)
+    if (Math.abs(this.zoomed - 1) < 0.01) this.zoomed = 1
+  }
+
   /** Brings the chase camera back to its usual place. */
   resetTurn() {
     this.homing = true
     this.across = Math.atan2(Math.sin(this.across), Math.cos(this.across)) // the short way round
   }
 
-  get turned() { return !this.homing && (this.across !== 0 || this.up !== 0) }
+  get turned() { return !this.homing && (this.across !== 0 || this.up !== 0 || this.zoomed !== 1) }
 
   private aim(s: State, rocket: Rocket, dt: number, mode: CameraMode, power: number, sun: THREE.Vector3) {
     const v = VEHICLES[s.id]
@@ -557,8 +566,12 @@ export class View {
             const left = calm.matches ? 0 : Math.exp(-dt * 6)
             this.across *= left
             this.up *= left
+            this.zoomed **= left
           }
           const place = new THREE.Spherical().setFromVector3(this.offset)
+          const usual = place.radius, closest = Math.min(usual, CLOSEST * length)
+          place.radius = Math.max(closest, usual * this.zoomed)
+          if (place.radius < usual) this.camera.position.copy(target.lerp(want.set(cx, cy, 0), (usual - place.radius) / (usual - closest))) // in on the rocket, not on the middle of the scene
           place.theta += this.across
           place.phi = clamp(place.phi - this.up, Math.PI / 2 - HIGHEST, Math.PI / 2 - LOWEST)
           this.camera.position.add(want.setFromSpherical(place))

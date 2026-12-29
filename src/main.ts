@@ -191,6 +191,8 @@ $('menu-button').addEventListener('click', toMenu)
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return
   if (e.code === 'KeyM' && !e.repeat) sound.setMuted(!sound.muted)
+  const zoom = /^(Equal|NumpadAdd)$/.test(e.code) ? 1 / 1.15 : /^(Minus|NumpadSubtract)$/.test(e.code) ? 1.15 : 0
+  if (zoom && chasing() && !e.ctrlKey && !e.metaKey) return view.zoom(zoom)
   if (kids.key(e)) return
   if (!e.repeat) typed = (typed + e.code.slice(-1)).slice(-4)
   if (typed === 'AUTO') {
@@ -236,21 +238,30 @@ $('auto').addEventListener('click', () => setAuto(false))
 $('tap-speed').addEventListener('click', nextSpeed)
 $('tap-camera').addEventListener('click', nextCamera)
 $('tap-view').addEventListener('click', () => view.resetTurn())
-// Drag the picture to turn the chase camera around the rocket
+// Drag the picture to turn the chase camera around the rocket. Two fingers, or the wheel, zoom
 const canvas = $('view')
-let drag: { id: number; x: number; y: number } | null = null
+const fingers = new Map<number, { x: number; y: number }>()
+const spread = () => { const [a, b] = [...fingers.values()]; return Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) }
 canvas.addEventListener('pointerdown', (e) => {
-  if (!chasing() || drag || e.button) return
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+  if (!chasing() || fingers.size > 1 || e.button) return
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
   canvas.setPointerCapture(e.pointerId)
 })
 canvas.addEventListener('pointermove', (e) => {
-  if (drag?.id !== e.pointerId || !chasing()) return
+  const from = fingers.get(e.pointerId)
+  if (!from || !chasing()) return
+  const before = fingers.size > 1 ? spread() : 0
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (before) return view.zoom(before / spread())
   const full = (Math.PI * 2) / innerHeight
-  view.turn((drag.x - e.clientX) * full, (e.clientY - drag.y) * full)
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+  view.turn((from.x - e.clientX) * full, (e.clientY - from.y) * full)
 })
-canvas.addEventListener('lostpointercapture', () => { drag = null })
+canvas.addEventListener('lostpointercapture', (e) => fingers.delete(e.pointerId))
+canvas.addEventListener('wheel', (e) => {
+  if (!chasing()) return
+  e.preventDefault()
+  view.zoom(Math.exp(Math.max(-150, Math.min(150, e.deltaY * (e.deltaMode ? 30 : 1))) * 0.0015))
+}, { passive: false })
 $('tap-pause').addEventListener('click', pause)
 $('pads').addEventListener('contextmenu', (e) => e.preventDefault()) // a long press is just holding the button
 $('pads').addEventListener('pointerdown', (e) => {
