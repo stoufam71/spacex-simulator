@@ -482,8 +482,9 @@ export class View {
     let end = 120_000 // nothing farther than this is drawn
     const height = baseY(s) - v.target.y
     const tall = this.camera.aspect < 1 // an upright phone or tablet
-    // Share of the window left over the menu, or over the flight display (less a little for the hint at the top) or the score
-    const free = tall ? 1 - Math.max(0, $('display').offsetHeight / innerHeight - 0.1, $('result').offsetHeight / innerHeight) : 1
+    const hint = 84 / innerHeight // the hint at the top
+    // Share of the window left over the menu, or over the flight display (less a little for the hint) or the score
+    const free = tall ? 1 - Math.max(0, $('display').offsetHeight / innerHeight - hint, $('result').offsetHeight / innerHeight) : 1
     const above = this.above = mode === 'Menu' ? 1 - $('menu').offsetHeight / innerHeight : this.above + (free - this.above) * glide
 
     if (mode === 'Docking view') { // out of the nose. Set back from the docking ring, so the port stays in sight on contact
@@ -533,7 +534,7 @@ export class View {
         const landing = s.phase === 'landing' || s.phase === 'touchdown' || s.phase === 'splashdown'
         const pad = returning(s) ? 0 : 1 - clamp(s.y / 300, 0, 1) // step back at the pad, so it clears the flight display
         const rise = landing ? (height > 500 ? 0.55 : 0.12 + 0.43 * clamp((height - 60) / 440, 0, 1)) : back ? 0.42 + 1.3 * leaving(s) : 0.12 // looks down at the Earth as it shrinks
-        const far = tall ? Math.max(2 / above, (1.5 / this.camera.aspect) * Math.abs(Math.sin(s.tilt))) // steps back as the rocket tips over, to fit its length
+        const far = tall ? Math.max(s.result ? 2 / above : 1.52 / (above - 2 * hint), (1.7 / this.camera.aspect) * Math.abs(Math.sin(s.tilt))) // steps back as the rocket tips over, to fit its length
           : landing && height < 500 ? 2.5 : back ? 2.4 : 1.85 + 0.55 * pad
         want.set(landing ? 0.3 : 0.34, rise, 1).normalize().multiplyScalar(length * far)
         if (s.depot) { // both ships in the picture
@@ -546,7 +547,7 @@ export class View {
             if (kids) target.add(new THREE.Vector3(tall ? 0 : 0.09 * this.camera.aspect, tall ? -0.06 : -0.12, 0).multiplyScalar(want.length())) // clear of the big button
           }
           else { // one above the other, and clear of the flight display
-            const room = tall ? above * 0.85 : 0.55, high = s.y - s.depot.y
+            const room = tall ? (above - 2 * hint) * 0.95 : 0.55, high = s.y - s.depot.y
             want.set(-0.3, 0.36, 1).setLength(Math.max((Math.abs(apart) + 70) / (0.728 * this.camera.aspect), (high + 26) / (0.728 * room)))
             if (!tall) target.y -= want.length() * 0.05
           }

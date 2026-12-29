@@ -211,14 +211,15 @@ h2 { font-size: 28px; line-height: 1.15; }
   .touch.piloted #auto, .touch.piloted #jump { inset: auto 12px max(10px, env(safe-area-inset-bottom)) auto; }
   .touch.piloted #jump { left: 12px; right: 133px; grid: auto / auto-flow max-content; overflow-x: auto; scrollbar-width: none; }
   .touch:not(.piloted) #jump { display: none; }
-  .touch .bottom { grid-template-columns: 1fr; gap: 6px; padding: 8px 12px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(5, 10, 16, .7) 40%); border: 0; }
+  .touch .bottom { grid-template-columns: 1fr auto; gap: 6px; padding: 8px 12px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(5, 10, 16, .7) 40%); border: 0; }
   .touch .bottom label, .touch .bottom small { color: var(--ink); font-size: 12px; line-height: 1.25; }
-  .touch .dials, .touch .attitude { position: absolute; bottom: 100%; padding: 6px 8px; border-radius: 8px; background: var(--glass); } /* at the edges, clear of the rocket */
-  .touch .dials { left: 12px; flex-direction: column; gap: 4px; }
-  .touch .stat { min-width: 88px; white-space: nowrap; }
-  .touch .stat output { display: inline; margin-right: 4px; font-size: 20px; }
-  .touch .attitude { right: 12px; }
-  .touch .attitude svg { width: 64px; height: 64px; }
+  .touch .dials, .touch .attitude { padding: 5px 10px; border-radius: 8px; background: var(--glass); } /* one row, and the camera keeps the rocket above it */
+  .touch .dials { gap: 6px; }
+  .touch .stat { flex: 1; min-width: 0; white-space: nowrap; }
+  .touch .stat output { font-size: 20px; line-height: 1.2; }
+  .touch .attitude svg { width: 56px; height: 56px; }
+  .touch .target, .touch .engines, .touch #pads { grid-column: 1 / -1; }
+  body:has(#result:not([hidden])) :is(.bottom section, #pads) { visibility: hidden !important; } /* the score covers them */
   .touch .attitude div, .touch #engines, .touch .ends, .touch .target:not(.count) > label { display: none; }
   .touch .target { display: flex; align-items: center; gap: 12px; max-width: none; }
   .touch .target output { font-size: 15px; line-height: 1.2; white-space: nowrap; }
@@ -233,7 +234,7 @@ h2 { font-size: 28px; line-height: 1.15; }
   #pads .throttle { flex-direction: row; }
   #pads .throttle button { width: min(48px, 13vw); height: 76px; font-size: 22px; }
   #pads button.go { width: min(82px, 22vw); height: 76px; font-size: 17px; }
-  #pads #escape-key { right: 12px; bottom: calc(100% + 92px); width: 80px; font-size: 17px; }
+  #pads #escape-key { right: 12px; bottom: calc(100% + 8px); width: 80px; font-size: 17px; }
   #menu { max-height: 50%; }
   #setup h1 { font-size: 24px; }
   .lead, .rockets small { display: none; }
