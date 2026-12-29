@@ -88,3 +88,80 @@
   #kids-cards span { min-height: 1.8em; }
 }
 @media (prefers-reduced-motion: reduce) { #kids *, #kids .pad:not(.wait) b i { animation: none; } #kids-confetti { display: none; } }
+
+/* How old are you? */
+#kids.asking { background: rgba(20, 33, 61, .72); pointer-events: auto; overflow: auto; }
+#kids:not(.asking) #kids-age, #kids.asking > :not(#kids-age, #kids-lang, #kids-home), #kids.picking #kids-pause { display: none; }
+#kids.asking :is(#kids-lang, #kids-home) { display: flex; }
+#kids.asking #kids-home { display: grid; }
+#kids-age { position: absolute; inset: calc(var(--top) + 2em) var(--right) calc(var(--bottom) + 2.6em) var(--left); display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: .9em; }
+#kids h2 { flex: 0 0 100%; margin: 0; color: #fff; font: inherit; font-size: 1.5em; text-align: center; }
+#kids #kids-age button { display: grid; place-content: center; gap: .3em; width: 9.6em; min-height: 7.4em; border-radius: 1em; background: #fff; }
+#kids #kids-age [data-age="8"] { background: var(--sun); }
+#kids-age b { font-size: 2.7em; font-weight: 600; }
+#kids-age span { font-size: .85em; }
+
+/* Ages 8 and up: steering, timing, misses */
+#kids:not([data-age="8"]) :is(#kids-read, #kids-bar, #kids-steer, #kids-miss, #kids-result, #kids-cards em), #kids:is(.picking, .done, .missed) :is(#kids-read, #kids-bar, #kids-steer),
+#kids:not(.done) #kids-result, #kids:not(.missed) #kids-miss, #kids:not([data-steer=x], [data-steer=y]) :is(#kids-bar, #kids-steer) { display: none; }
+#kids[data-age="8"] #kids-cards button { position: relative; }
+#kids-cards em { position: absolute; left: 0; right: 0; bottom: 2.35em; display: flex; justify-content: center; gap: .25em; }
+#kids-cards em svg { width: 1em; }
+#kids :is(em, li) svg { flex: none; overflow: visible; fill: rgba(20, 33, 61, .6); stroke: #fff; stroke-width: 7; stroke-linejoin: round; }
+#kids :is(em .on, li.on svg) { fill: var(--sun); stroke: #c78a00; }
+#kids[data-age="8"] #kids-camera { top: calc(var(--top) + 2.45em); right: var(--right); bottom: auto; left: auto; width: 2em; height: 2em; }
+#kids-read { position: absolute; top: calc(var(--top) + 2.45em); left: var(--left); display: flex; gap: .3em; }
+#kids-read p { min-width: 4.4em; margin: 0; padding: .25em .6em .3em; border-radius: .5em; background: rgba(20, 33, 61, .8); color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#kids-read span { display: block; color: #c9d6e6; font-size: .5em; }
+#kids-read b { font-size: .8em; font-weight: 600; }
+#kids-steer { position: absolute; bottom: var(--bottom); left: var(--left); display: flex; gap: .55em; }
+#kids #kids-steer button { width: 3.4em; height: 3.4em; border-radius: 50%; background: #fff; touch-action: none; }
+#kids #kids-steer .held { background: var(--sun); }
+#kids-steer svg { width: 58%; margin: auto; fill: var(--ink); stroke: var(--ink); stroke-width: 8; stroke-linejoin: round; pointer-events: none; }
+#kids-steer [data-hand="1"] svg { transform: scaleX(-1); }
+#kids-bar { --at: 0; --green: .2; position: absolute; left: 50%; bottom: var(--bottom); width: 12.6em; height: 1.8em; border-radius: .9em; background: rgba(20, 33, 61, .8); transform: translateX(-50%); }
+#kids-bar i, #kids-bar b { position: absolute; top: 50%; left: 50%; border-radius: .7em; transform: translate(-50%, -50%); }
+#kids-bar i { width: max(1.6em, calc(var(--green) * (100% - 1.8em) + 1em)); height: 1.25em; background: #3dbe6c; }
+#kids-bar b { left: calc(50% + var(--at) * (50% - .9em)); width: 1.35em; height: 1.35em; border: .13em solid #fff; background: var(--sun); }
+#kids-bar.good b { background: #fff; border-color: var(--ink); }
+#kids[data-steer=y] #kids-steer { flex-direction: column-reverse; }
+#kids[data-steer=y] #kids-steer svg { transform: rotate(-90deg); }
+#kids[data-steer=y] #kids-steer [data-hand="1"] svg { transform: rotate(90deg); }
+#kids[data-steer=y] #kids-bar { left: calc(var(--left) + 4em); width: 1.8em; height: 9.5em; transform: none; }
+#kids[data-steer=y] #kids-bar i { width: 1.25em; height: max(1.6em, calc(var(--green) * (100% - 1.8em) + 1em)); }
+#kids[data-steer=y] #kids-bar b { left: 50%; top: calc(50% - var(--at) * (50% - .9em)); }
+
+/* The green part of the time ring (GREEN in young.ts), and a dot where the time has got to */
+#kids .pad.timing::before { inset: .1em; background: conic-gradient(transparent .25turn, #3dbe6c 0 .45turn, transparent 0), conic-gradient(#fff calc(var(--time) * 1turn), #646a78 0); }
+#kids .pad.timing::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 50% .36em, #fff .22em, var(--ink) .25em .36em, transparent .39em); transform: rotate(calc(var(--time) * 1turn)); pointer-events: none; }
+#kids .pad.now b { background: #4fd381; box-shadow: inset 0 -.28em 0 #23894a; }
+
+#kids.missed { background: rgba(20, 33, 61, .72); }
+#kids.missed :is(#kids-say, #kids-stars, #kids-pause, #kids-camera) { display: none; }
+#kids.missed #kids-home { display: grid; }
+#kids-miss { position: absolute; left: var(--left); right: var(--right); bottom: calc(50% + 1em); color: #fff; text-align: center; }
+#kids-miss p { text-wrap: balance; max-width: 24em; margin: .7em auto 0; font-size: .85em; }
+#kids.missed #kids-go { right: calc(50% - 3.2em); bottom: calc(50% - 7em); }
+
+#kids[data-age="8"].done #kids-stars { display: none; }
+#kids-result { position: absolute; top: calc(var(--top) + 2.5em); bottom: var(--bottom); left: var(--left); display: flex; flex-direction: column; justify-content: space-between; align-items: start; gap: .5em; }
+#kids-result ul { margin: 0; padding: .5em .8em .5em .5em; border-radius: .65em; background: rgba(20, 33, 61, .8); color: #fff; list-style: none; font-size: .8em; }
+#kids-result li { display: flex; align-items: center; gap: .5em; padding: .3em; }
+#kids-result li:not(.on) { color: #c9d6e6; }
+#kids-result li svg { width: 1.5em; }
+#kids-result p { max-width: 23em; margin: 0; padding: .6em .95em .7em; border-radius: .9em; background: #fff; font-size: .64em; line-height: 1.25; }
+#kids-result p b { display: block; color: #a84300; font-size: .85em; font-weight: 600; }
+
+@media (orientation: portrait) {
+  #kids #kids-age button { width: 13em; min-height: 6.6em; }
+  #kids-cards em { bottom: 1.7em; }
+  #kids[data-age="8"] #kids-camera { top: calc(var(--top) + 2.8em); width: 2.35em; height: 2.35em; }
+  #kids-read { top: calc(var(--top) + 4.5em); }
+  #kids #kids-steer button { width: 3.9em; height: 3.9em; }
+  #kids-steer { gap: .4em; }
+  #kids[data-steer=x] #kids-bar { bottom: calc(var(--bottom) + 8.4em); width: calc(100% - 1.4em); max-width: 16em; }
+  #kids[data-steer=y] #kids-bar { left: calc(var(--left) + 4.4em); }
+  #kids.missed #kids-go { right: calc(50% - 3.7em); bottom: calc(50% - 8em); }
+  #kids-result { bottom: calc(var(--bottom) + 8.3em); right: var(--right); }
+  #kids-result p { font-size: .72em; }
+}

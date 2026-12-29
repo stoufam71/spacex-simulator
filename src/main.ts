@@ -167,7 +167,7 @@ function look(open: boolean) {
 }
 
 $('look').addEventListener('click', () => look(true))
-$('kids-open').addEventListener('click', () => { $('menu').hidden = true; kids.show() })
+$('kids-open').addEventListener('click', () => { $('menu').hidden = true; kids.ask() })
 $('leave').addEventListener('click', () => look(false))
 $('reset-view').addEventListener('click', () => hangar.reset())
 models.addEventListener('change', showModel)

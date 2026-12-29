@@ -52,11 +52,69 @@ export const WORDS = {
   pause: { en: 'Pause', id: 'Jeda' }, // these three are only read by screen readers
   camera: { en: 'Change the camera', id: 'Ganti kamera' },
   stars: { en: 'stars out of 3', id: 'bintang dari 3' },
+
+  // Ages 8 and up
+  age: { en: 'How old are you?', id: 'Umurmu berapa?' },
+  oneButton: { en: 'One big button', id: 'Satu tombol besar' },
+  youSteer: { en: 'You steer', id: 'Kamu pilotnya' },
+  splitGreen: { en: 'Split in the green!', id: 'Lepas saat hijau!' },
+  turnGreen: { en: 'Turn in the green!', id: 'Putar saat hijau!' },
+  brakeGreen: { en: 'Brake in the green!', id: 'Rem saat hijau!' },
+  openGreen: { en: 'Open in the green!', id: 'Buka saat hijau!' },
+  brakeKey: { en: 'Brake!', id: 'Rem!' },
+  perfect: { en: 'Perfect timing!', id: 'Waktunya pas!' },
+  early: { en: 'A bit early!', id: 'Agak terlalu cepat!' },
+  late: { en: 'A bit late!', id: 'Agak terlambat!' },
+  toPad: { en: 'Steer to the middle!', id: 'Arahkan ke tengah!' },
+  toArms: { en: 'Line up with the arms!', id: 'Sejajarkan ke lengan!' },
+  toDoor: { en: 'Line up with the door!', id: 'Sejajarkan ke pintu!' },
+  toSpot: { en: 'Fly to the flat spot!', id: 'Ke tempat datar!' },
+  aim: { en: 'Turn, then send!', id: 'Putar, lalu kirim!' },
+  loading: { en: 'Next one coming!', id: 'Satelit berikutnya!' },
+  onTarget: { en: 'Right on target!', id: 'Tepat arah!' },
+  offTarget: { en: 'Oops, wrong way!', id: 'Ups, salah arah!' },
+
+  soClose: { en: 'So close!', id: 'Hampir!' },
+  tipPad: { en: 'You came down beside the pad. Start steering a little earlier.', id: 'Kamu turun di samping landasan. Coba arahkan sedikit lebih awal.' },
+  tipArms: { en: 'You came down beside the arms. Get in the green, then let go.', id: 'Kamu turun di samping lengan. Masuk ke hijau, lalu lepaskan.' },
+  tipSpot: { en: 'You came down beside the flat spot. Start steering a little earlier.', id: 'Kamu turun di samping tempat datar. Coba arahkan sedikit lebih awal.' },
+  tipLetGo: { en: 'You were still moving sideways. Let go of the arrow a little sooner.', id: 'Kamu masih bergerak ke samping. Lepaskan panahnya sedikit lebih cepat.' },
+  tipDoor: { en: 'You missed the door. Get in the green before you arrive.', id: 'Pintunya terlewat. Masuk ke hijau sebelum sampai.' },
+  tipAim: { en: 'No satellite stayed in orbit. Turn into the green before you send.', id: 'Tidak ada satelit di orbit. Putar ke hijau sebelum mengirim.' },
+
+  greatLanding: { en: 'What a landing!', id: 'Pendaratan hebat!' },
+  greatCatch: { en: 'What a catch!', id: 'Tangkapan hebat!' },
+  allSent: { en: 'Your satellites are flying!', id: 'Satelitmu terbang!' },
+  goodTiming: { en: 'Good timing', id: 'Waktunya pas' },
+  middle: { en: 'Close to the middle', id: 'Dekat ke tengah' },
+  softLanding: { en: 'Soft landing', id: 'Mendarat lembut' },
+  softCatch: { en: 'Soft catch', id: 'Tangkapan lembut' },
+  sat1: { en: 'Satellite 1 on target', id: 'Satelit 1 tepat arah' },
+  sat2: { en: 'Satellite 2 on target', id: 'Satelit 2 tepat arah' },
+  sat3: { en: 'Satellite 3 on target', id: 'Satelit 3 tepat arah' },
+  neatDocking: { en: 'Neat docking', id: 'Berlabuh rapi' },
+  smallChutes: { en: 'Small parachutes on time', id: 'Parasut kecil tepat waktu' },
+  bigChutes: { en: 'Big parachutes on time', id: 'Parasut besar tepat waktu' },
+
+  fact: { en: 'For real', id: 'Tahukah kamu?' },
+  landFact: { en: 'A real Falcon 9 booster is about 42 metres tall, and it lands by itself.', id: 'Booster Falcon 9 asli tingginya sekitar 42 meter dan mendarat sendiri.' },
+  towerFact: { en: 'The tower’s arms caught a real Super Heavy booster for the first time in October 2024.', id: 'Lengan menara pertama kali menangkap booster Super Heavy asli pada Oktober 2024.' },
+  satellitesFact: { en: 'Up here, a satellite goes all the way around Earth in about 90 minutes.', id: 'Di sini, satelit mengelilingi Bumi dalam waktu sekitar 90 menit.' },
+  dragonFact: { en: 'Dragon comes home so fast that the air around it glows hot.', id: 'Dragon pulang begitu cepat sampai udara di sekitarnya menyala panas.' },
+  moonFact: { en: 'On the Moon you weigh about six times less than on Earth.', id: 'Di Bulan, beratmu kira-kira enam kali lebih ringan daripada di Bumi.' },
+
+  height: { en: 'Height', id: 'Tinggi' },
+  speed: { en: 'Speed', id: 'Laju' },
+  distance: { en: 'Distance', id: 'Jarak' },
+  left: { en: 'Left', id: 'Kiri' }, // these four are only read by screen readers
+  right: { en: 'Right', id: 'Kanan' },
+  up: { en: 'Up', id: 'Naik' },
+  down: { en: 'Down', id: 'Turun' },
 } satisfies Record<string, Record<Lang, string>>
 export type Word = keyof typeof WORDS
 
 /** Something the child does. The pilot stops there until the button is pressed or the time is up. */
-interface Moment {
+export interface Moment {
   when: (s: State, engine: boolean) => boolean // engine: the pilot is about to press the engine key
   say: Word
   key: Word
@@ -99,10 +157,10 @@ export type RideName = keyof typeof RIDES
 
 const WAIT = 6 // seconds to press the button
 const SLOW = 0.05 // how fast the flight goes on meanwhile
-const idle: Input = { steer: 0, throttle: 0, engine: false }
+export const idle: Input = { steer: 0, throttle: 0, engine: false }
 
 /** Game seconds per real second. Quicker than timeWarp(): a small child waits a few seconds, not a minute. */
-function hurry(s: State): number {
+export function hurry(s: State): number {
   switch (s.phase) {
     case 'ascent': return s.y < 400 ? 1 : s.y < 3_000 ? 5 : 15
     case 'boostback': return s.on ? 10 : 3
@@ -122,11 +180,11 @@ export class Ride {
   left = 1 // share of the time left to press it
   done = false
   readonly cheer: Word
-  private flights: State[]
-  private moments: Moment[]
-  private at = 0 // the moment that is open or comes next
+  protected flights: State[]
+  protected moments: Moment[]
+  protected at = 0 // the moment that is open or comes next
   private helped = false
-  private due = false // the pilot has yet to do what was just pressed
+  protected due = false // the pilot has yet to do what was just pressed
 
   constructor(name: RideName) {
     const { stars, flights, moments, cheer } = RIDES[name]
@@ -158,25 +216,36 @@ export class Ride {
     return true
   }
 
-  private next(helped: boolean) {
+  protected next(helped: boolean) {
     this.open = false
     this.helped = helped
     this.due = true
     this.at++
   }
 
+  // What the rides for older children do differently (young.ts)
+  protected get wait() { return WAIT }
+  protected pace(s: State) { return hurry(s) }
+  protected command(s: State): Input { return pilot(s) }
+  protected hold(): Input { return idle } // while the button waits
+  protected finish() {
+    this.done = true
+    this.stars++
+  }
+
   /** Flies on for dt real seconds and returns the game seconds that passed. */
   tick(dt: number): number {
     if (this.done) return 0
-    if (this.open && this.timed && (this.left -= dt / WAIT) <= 0) this.next(true)
+    if (this.open && this.timed && (this.left -= dt / this.wait) <= 0) this.next(true)
     const s = this.state
     const still = s.phase === 'pad' || s.phase === 'docking' || s.phase === 'deploy' // nothing runs away while waiting here
-    const time = Math.min(dt, 0.1) * (!this.open ? hurry(s) : still ? 1 : SLOW)
+    const time = Math.min(dt, 0.1) * (!this.open ? this.pace(s) : still ? 1 : SLOW)
     const steps = Math.ceil(time / DT)
     let input = idle
     for (let i = 0; i < steps && !s.result; i++) {
-      if (!this.open && i % 4 === 0) {
-        input = pilot(s)
+      if (this.open) input = this.hold()
+      else if (i % 4 === 0) {
+        input = this.command(s)
         if (this.due) this.due = false
         else if (this.moments[this.at]?.when(s, input.engine)) {
           this.open = true
@@ -189,12 +258,9 @@ export class Ride {
       input = { ...input, engine: false }
     }
     if (s.result) {
-      const next = this.flights.shift()
+      const next = s.result.ok && this.flights.shift()
       if (next) this.state = next
-      else {
-        this.done = true
-        this.stars++
-      }
+      else this.finish()
     }
     return time
   }

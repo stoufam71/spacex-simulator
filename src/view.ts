@@ -51,6 +51,8 @@ export class View {
   private noise = noiseTexture()
   private wind = new THREE.Vector3()
   private sky = new Sky(this.noise)
+  /** The landing spot on the Moon in the rides for ages 8 and up. */
+  readonly spot = new THREE.Mesh(new THREE.RingGeometry(10.6, 12, 64).rotateX(-Math.PI / 2).translate(0, 0.25, 0), new THREE.MeshBasicMaterial({ color: 0xffc42e }))
   private moonSky = new Sky(this.noise, moonShader, LOW_SUN)
   private sun = new THREE.DirectionalLight(SUNLIGHT, 3.4)
   private fill = new THREE.HemisphereLight(AIR[0], AIR[1], 0.9)
@@ -98,7 +100,10 @@ export class View {
     this.sun.shadow.mapSize.set(2048, 2048)
     this.sun.shadow.bias = -0.0004
     this.sun.shadow.normalBias = 0.15
-    this.scene.add(this.sky.mesh, this.moonSky.mesh, this.sun, this.sun.target, this.fill, this.fire, this.smoke.mesh, this.debris.mesh, this.satellites.group)
+    this.scene.add(this.sky.mesh, this.moonSky.mesh, this.sun, this.sun.target, this.fill, this.fire, this.smoke.mesh, this.debris.mesh, this.satellites.group, this.spot)
+    this.spot.visible = false
+    this.spot.add(new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 220, 48, 1, true).translate(0, 110, 0), // light above it, to see from higher up
+      new THREE.MeshBasicMaterial({ color: 0xffc42e, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide })))
     this.scene.environment = this.environment()
 
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 })
@@ -523,7 +528,8 @@ export class View {
           }
         }
         if (kids && s.door > 0) { // close to the door, from its sunny side
-          target.set(baseX(s) - v.radius * 2.2, baseY(s) + SLOT.y - 3, 0)
+          const along = SLOT.y - 3, beside = v.radius * 2.2, sin = Math.sin(s.tilt), cos = Math.cos(s.tilt)
+          target.set(baseX(s) + along * sin - beside * cos, baseY(s) + along * cos + beside * sin, 0)
           want.set(-0.55, 0.5, 1).setLength(tall ? 84 : 46)
         } else if (!tall) target.y -= length * (this.drop + 0.07 * pad)
       }
