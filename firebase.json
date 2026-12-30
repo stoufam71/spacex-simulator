@@ -1,14 +1,7 @@
 {
-  "hosting": [
-    {
-      "site": "spacexsimulator",
-      "public": "dist",
-      "ignore": ["firebase.json", "**/.*"]
-    },
-    {
-      "site": "spacex-simulator-game",
-      "public": "redirect",
-      "rewrites": [{ "source": "**", "destination": "/index.html" }]
-    }
-  ]
+  "hosting": {
+    "site": "spacexsimulator",
+    "public": "dist",
+    "ignore": ["firebase.json", "**/.*"]
+  }
 }

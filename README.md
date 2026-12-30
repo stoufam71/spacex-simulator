@@ -35,7 +35,7 @@ Then open the address it prints, usually http://localhost:5173/.
 
 `dist/` is a static site, so any web host can serve it. It expects to be at the root of a domain. For a subfolder, build with `npm run build -- --base=./`.
 
-Every push to `main` runs the tests and publishes the game to Firebase Hosting (`.github/workflows/publish.yml`). To publish by hand, run `npm run build`, then `firebase deploy`. The old addresses, GitHub Pages and `spacex-simulator-game.web.app`, forward to the game (`redirect/`).
+Every push to `main` runs the tests and publishes the game to Firebase Hosting (`.github/workflows/publish.yml`). To publish by hand, run `npm run build`, then `firebase deploy`. The old GitHub Pages address forwards to the game (`redirect/`).
 
 ## Controls
 
