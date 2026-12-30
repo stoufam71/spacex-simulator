@@ -2,7 +2,7 @@
 // Near the Moon, x is the way flown over the ground, so its curve shows up as a push upward at high speed.
 import type { Guide } from './guidance.ts'
 import {
-  authority, baseX, baseY, enter, fail, fullThrust, gliding, glideSpeed, mass, onPad, ORBIT_HEIGHT, ORBIT_PROP, ORBIT_SPEED, points, speed, succeed, tonnes,
+  authority, baseX, baseY, enter, fail, fullThrust, gliding, glideSpeed, handTurn, inSpace, mass, onPad, ORBIT_HEIGHT, ORBIT_PROP, ORBIT_SPEED, points, shareTurn, speed, succeed, tonnes, turnRate,
   LEGS, type Input, type Leg, type ScoreLine, type State,
 } from './sim.ts'
 import { deg, VEHICLES } from './vehicles.ts'
@@ -152,9 +152,10 @@ export function stepMoon(s: State, input: Input, dt: number) {
 }
 
 export function steer(s: State, input: Input, dt: number, height: number, push: number) {
-  let turn = authority(s)
+  const most = inSpace(s) ? handTurn(s) : authority(s)
+  let turn = most
   if (s.assisted) {
-    const rate = 0.25
+    const rate = inSpace(s) ? turnRate(s) : 0.25
     let want: number
     if (gliding(s)) {
       const lean = clamp(height * 0.3, 2, 20) * deg
@@ -173,8 +174,8 @@ export function steer(s: State, input: Input, dt: number, height: number, push: 
       want = clamp(want, -stop, stop)
     }
     turn = clamp((want - s.spin) * 5, -turn, turn)
-  } else turn = input.steer * Math.min(turn, 0.2)
-  s.rcs = turn / authority(s)
+  } else turn = input.steer * handTurn(s)
+  shareTurn(s, turn / most, s.power > 0.1 && !onSmall(s))
   s.spin += turn * dt
   s.tilt += s.spin * dt
   if (s.tilt > Math.PI) { s.tilt -= 2 * Math.PI; s.hold -= 2 * Math.PI }

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { LEG, legPose } from './leg.ts'
-import { add, addEngines, addNozzles, box, buildShip, dark, DROGUES, engineBay, engineLayout, lathe, MOUTH, SHIP_EXIT, shipHull, tube } from './rockets.ts'
+import { add, addEngines, addNozzles, addSwivelling, box, buildShip, dark, DROGUES, engineBay, engineLayout, lathe, MOUTH, SHIP_EXIT, shipHull, tube } from './rockets.ts'
 import { deg } from './vehicles.ts'
 
 const close = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } // for sheets that lie flush on the hull
@@ -327,7 +327,7 @@ export function buildLander(group: THREE.Group, r: number, L: number): (open: nu
 
   const layout = engineLayout('hls')
   engineBay(group, r, L, 3.4, 12)
-  addEngines(group, 'raptor', layout.slice(0, 3), L + SHIP_EXIT)
+  addSwivelling(group, 'raptor', layout.slice(0, 3), L + SHIP_EXIT)
   addEngines(group, 'raptorVacuum', layout.slice(3), L + 0.05)
 
   const folded = legPose(0).long

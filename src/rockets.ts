@@ -239,7 +239,23 @@ export function addEngines(group: THREE.Group, kind: keyof typeof ENGINES, place
   mesh.castShadow = mesh.receiveShadow = true
   mesh.frustumCulled = false
   group.add(mesh)
+  return mesh
 }
+
+/** How far an upper stage's engines swivel to steer it, radians, and how high above the nozzle's end they hang. */
+export const SWIVEL = { upper: 5 * deg, ship: 10 * deg }, HINGE = 2.6
+
+/** Engines that swivel, each about its own hinge. `swing` turns them. */
+export function addSwivelling(group: THREE.Object3D, kind: keyof typeof ENGINES, places: [number, number][], y: number) {
+  for (const [x, z] of places) {
+    const hinge = new THREE.Group()
+    hinge.name = 'swivel'
+    hinge.position.set(x, y + HINGE, z)
+    addEngines(hinge, kind, [[0, 0]], -HINGE).rotation.y = -Math.atan2(z, x)
+    group.add(hinge)
+  }
+}
+export const swing = (group: THREE.Object3D, angle: number) => { for (const c of group.children) if (c.name === 'swivel') c.rotation.z = angle }
 
 /** The hollow end of a 9 m stage: a rim, the inner wall, and a ribbed plate the Raptors hang from. */
 export function engineBay(group: THREE.Group, r: number, y: number, depth: number, spokes: number) {
@@ -372,6 +388,7 @@ export interface Rocket {
   stackLength: number
   upperNozzle: { y: number; r: number }
   finTips: THREE.Vector3[]
+  swivel: number // radians the engines are swivelled, in flight on the upper stage's own engines
   pose(s: State, dt: number): void
 }
 
@@ -485,7 +502,7 @@ export function buildShip(group: THREE.Group, r: number, L: number): Ship {
   add(group, mergeGeometries([shielded(0.1, 39.5, 105), ...rings.slice(1).map((y, i) => shielded(rings[i], y, 128)), shielded(50.85, CAP, 180), cap()]), tiles, 0, L)
   const layout = engineLayout('ship')
   engineBay(group, r, L, 3.4, 12)
-  addEngines(group, 'raptor', layout.slice(0, 3), L + SHIP_EXIT)
+  addSwivelling(group, 'raptor', layout.slice(0, 3), L + SHIP_EXIT)
   addEngines(group, 'raptorVacuum', layout.slice(3), L + 0.05)
 
   /** A flap from its outline, hinged along the y axis. It gets thinner outwards when `tip` is below 1. */
@@ -809,6 +826,7 @@ export function buildRocket(id: VehicleId, load?: Top): Rocket {
     id, booster, upper,
     stackLength: dragon ? L + 17.7 : small ? L + 22.5 : L + 52,
     upperNozzle: { y: small ? L - 3 : L, r: small ? 1.3 : 3.2 },
+    swivel: 0,
     finTips: finAngles.map((a) => new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(r + (small ? 2.1 : 4.2)).setY(finY)),
     pose(s, dt) {
       const landed = ((small && s.phase === 'landing') || s.phase === 'touchdown') && s.result?.ok
@@ -821,9 +839,10 @@ export function buildRocket(id: VehicleId, load?: Top): Rocket {
       upperGlows.visible = upperPower(s) > 0.02
       const power = burn = s.result ? burn * Math.exp(-dt * WIND_DOWN) : s.power
       glowMaterial.color.copy(glowColor).multiplyScalar(power * 4 + 0.02)
+      if (id === 'ship' || id === 'hls') swing(booster, (this.swivel += (s.gimbal * SWIVEL.ship - this.swivel) * (1 - Math.exp(-dt * 6))))
       layout.forEach(([x, z], i) => {
         const k = i < s.engines && power > 0.02 ? 1 : 0.0001
-        glows.setMatrixAt(i, at.makeScale(k, k, k).setPosition(x, (id === 'ship' || id === 'hls' ? SHIP_EXIT : 0) + 0.06, z))
+        glows.setMatrixAt(i, at.makeScale(k, k, k).setPosition(x + (i < 3 ? HINGE * Math.sin(this.swivel) : 0), (id === 'ship' || id === 'hls' ? SHIP_EXIT : 0) + 0.06, z))
       })
       glows.instanceMatrix.needsUpdate = true
 

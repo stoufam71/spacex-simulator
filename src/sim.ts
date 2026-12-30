@@ -55,6 +55,7 @@ export interface State {
   tilt: number
   spin: number
   rcs: number // thruster firing on the way home, -1..1, positive turns east
+  gimbal: number // an upper stage's engines swivelled to steer it, the same way
   fins: number // how far a booster's grid fins are turned, -1..1, positive turns east
   hold: number // tilt the assisted autopilot holds
   steered: boolean // the player has turned the ship during this climb
@@ -157,11 +158,25 @@ export function authority(s: State): number {
   return c.rcs + c.gimbal * s.power + fins
 }
 
+/** Under way in space, far from any ground. */
+export const inSpace = (s: State) => s.phase === 'climb' || inOrbit(s) || s.phase === 'tli' || s.phase === 'capture'
+/** The fastest an upper stage is turned in space, rad/s. Real ones take their time: slowest while the engines burn. */
+export const turnRate = (s: State) => (s.phase === 'climb' ? 0.06 : 0.1)
+/** What a full press gives a player who steers by hand, rad/s². Gentle in space, for everyone. */
+export const handTurn = (s: State) => Math.min(authority(s), inSpace(s) ? 0.06 : 0.2)
+
+/** Shares out the turning. An upper stage steers with its engines while they burn, and with gas from its thrusters when it coasts. */
+export function shareTurn(s: State, effort: number, engines = s.power > 0.1) {
+  const swivel = engines && (s.id === 'upper' || s.id === 'ship' || s.id === 'hls')
+  s.gimbal = swivel ? effort : 0
+  s.rcs = swivel ? 0 : effort
+}
+
 export function onPad(id: VehicleId, part: Part, assisted: boolean): State {
   const v = VEHICLES[id]
   return {
     id, part, from: LEGS[part][0], only: false, assisted, phase: 'pad', phaseTime: 0, t: 0,
-    x: 0, y: v.launchBase + v.ref, vx: 0, vy: 0, tilt: 0, spin: 0, rcs: 0, fins: 0, hold: 0, steered: false, skipped: null, resumed: -Infinity,
+    x: 0, y: v.launchBase + v.ref, vx: 0, vy: 0, tilt: 0, spin: 0, rcs: 0, gimbal: 0, fins: 0, hold: 0, steered: false, skipped: null, resumed: -Infinity,
     prop: v.prop, on: false, throttle: 1, power: 0, engines: v.engines.ascent, auto: false, hovering: false,
     upper: null, impact: 0, impactAge: 0, pathError: 0, stress: 0, result: null,
     door: 0, sats: 0, lost: 0, burned: 0, gone: 0, sinceRelease: 0, burnMiss: 0, orbitError: 0,
@@ -473,10 +488,11 @@ export function step(s: State, input: Input, dt = DT) {
   const air = Math.min(1.5, q / 25_000)
   const sinAlpha = sp > 1 ? (s.vy * ax - s.vx * ay) / sp : 0 // > 0: nose is east of the velocity
   const wind = s.id === 'ship' ? 0 : s.upper ? 0.12 * sinAlpha : 0.04 * sinAlpha // the booster weathervanes, the full stack diverges
-  let turn = authority(s)
   const space = inOrbit(s) || s.phase === 'climb'
+  const push = space ? handTurn(s) : authority(s)
+  let turn = push
   if (assisted || s.phase === 'staging') { // nobody steers while the stages part
-    const rate = space ? 0.25 : s.phase === 'boostback' || (s.phase === 'descent' && q < 2000) ? 0.36
+    const rate = space ? turnRate(s) : s.phase === 'boostback' || (s.phase === 'descent' && q < 2000) ? 0.36
       : s.id === 'ship' && s.phase === 'landing' && Math.abs(s.tilt) > 0.35 ? 0.55 : 0.16 // the flip
     let want: number
     const lean = (s.id === 'ship' ? 24 : 14) * deg
@@ -516,11 +532,12 @@ export function step(s: State, input: Input, dt = DT) {
     }
     turn = clamp((want - s.spin) * 5 - wind * air, -turn, turn)
   } else {
-    turn = input.steer * (autoland(s) ? turn : Math.min(turn, 0.2))
+    turn = input.steer * (autoland(s) ? turn : handTurn(s))
   }
   // Thrusters steer in thin air. As the air thickens the flaps or fins take over, and hand back when the rocket is slow.
-  const effort = returning(s) ? turn / authority(s) : 0
-  s.rcs = effort * (1 - clamp(q / (s.id === 'ship' ? 3000 : 20_000), 0, 1))
+  const effort = returning(s) ? turn / push : 0
+  shareTurn(s, effort)
+  s.rcs *= 1 - clamp(q / (s.id === 'ship' ? 3000 : 20_000), 0, 1)
   s.fins = s.id === 'ship' ? 0 : effort * clamp((q - 1500) / 5000, 0, 1)
   s.spin += (turn + wind * air - (returning(s) ? 0.35 : 0.1) * air * s.spin) * dt
   s.tilt += s.spin * dt

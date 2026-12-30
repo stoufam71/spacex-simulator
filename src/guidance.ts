@@ -4,8 +4,8 @@ import { flyDragon, guideDragon } from './dragon.ts'
 import { closing, dockInput, fromDepot, guideMoon, onDepot, portOf } from './moon.ts'
 import { deg, VEHICLES, type VehicleId } from './vehicles.ts'
 import {
-  airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, canSeparate, DT, dynamicPressure, fullThrust, gravity, mass,
-  DEORBIT_REACH, DEORBIT_TOLERANCE, aimOf, climbTilt, DEPLOY_TILT, inOrbit, LEGS, legOf, linedUp, onEntry, onOrbit, onPad, quiet, satReady, pastOrbit, SAFE_SPIN, speed, step, type Input, type Part, type State,
+  airDensity, ascentTilt, autoland, brakeThrottle, glideSpeed, gliding, authority, baseX, baseY, bellyFirst, BOOSTBACK_TOLERANCE, canSeparate, DT, dynamicPressure, fullThrust, gravity, handTurn, mass,
+  DEORBIT_REACH, DEORBIT_TOLERANCE, aimOf, climbTilt, DEPLOY_TILT, inOrbit, inSpace, LEGS, legOf, linedUp, onEntry, onOrbit, onPad, quiet, satReady, pastOrbit, SAFE_SPIN, speed, step, turnRate, type Input, type Part, type State,
 } from './sim.ts'
 
 export interface Guide {
@@ -244,7 +244,7 @@ export function pilot(s: State): Input {
       engine: g.engine !== s.on,
     }
   }
-  const brake = s.assisted && !inOrbit(s) && !pastOrbit(s) && s.phase !== 'retro' ? s.spin * 0.25 : (s.spin * Math.abs(s.spin)) / (2 * Math.min(0.2, authority(s))) + s.spin * 0.12
+  const brake = s.assisted && !inOrbit(s) && !pastOrbit(s) && s.phase !== 'retro' ? s.spin * 0.25 : (s.spin * Math.abs(s.spin)) / (2 * handTurn(s)) + s.spin * 0.12
   const off = error - brake
   const throttle = s.assisted && (s.phase === 'braking' || s.phase === 'touchdown') ? 0 // it sets its own
     : s.auto && s.id === 'ship' && !s.on ? -1 // so the flip starts gently
@@ -252,6 +252,7 @@ export function pilot(s: State): Input {
     ? (g.lined ? -1 : 0) // the hover hold does the rest
     : Math.abs(g.throttle - s.throttle) > 0.025 ? Math.sign(g.throttle - s.throttle) : 0
   let steer = Math.abs(off) > 0.5 * deg ? Math.sign(off) : 0
+  if (inSpace(s) && s.spin * steer > turnRate(s)) steer = 0 // fast enough: coast
   if (gliding(s)) {
     const drift = clamp(-0.2 * (s.x - VEHICLES[s.id].target.x), -glideSpeed(s), glideSpeed(s)) // the centre: leaning swings the base about
     steer = Math.abs(drift) > 0.6 && s.vx * Math.sign(drift) < Math.abs(drift) ? Math.sign(drift) : 0

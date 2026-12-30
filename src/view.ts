@@ -12,7 +12,7 @@ import { $ } from './hud.ts'
 import { buildStruts, buildTanker, pushers, smallNozzles } from './lander.ts'
 import { fromDepot, MOON_SPEED, onSmall, TANKER } from './moon.ts'
 import { LOW_SUN, moonShader } from './moonScene.ts'
-import { buildRocket, engineLayout, MOUTH, SLOT, turners, WIND_DOWN, type Rocket, type Top } from './rockets.ts'
+import { buildRocket, engineLayout, HINGE, MOUTH, SLOT, turners, WIND_DOWN, type Rocket, type Top } from './rockets.ts'
 import { airAt, atMoon, baseX, baseY, dynamicPressure, fullThrust, ORBIT_SPEED, pastOrbit, returning, speed, upperBase, upperPower, type State } from './sim.ts'
 import { castShadows } from './shadows.ts'
 import { buildSite, type Site } from './sites.ts'
@@ -289,6 +289,9 @@ export class View {
     this.spread += (wide - this.spread) * (power < 0.03 ? 1 : 1 - Math.exp(-dt * 5))
     const spread = this.spread
     m.plume.update(this.time, onSmall(s) || dragon ? 0 : power, spread, 16 + 25 * spread, moon ? 1e6 : s.y)
+    const swivel = m.rocket.swivel * (s.engines > 3 ? 0.5 : 1) // the ship's three outer engines are fixed
+    m.plume.group.rotation.z = swivel
+    m.plume.group.position.x = HINGE * Math.sin(swivel)
     if (moving) this.upperBurn += (upperPower(s) - this.upperBurn) * (1 - Math.exp(-dt * 5))
     const nozzle = m.rocket.upperNozzle.r
     m.upperPlume.update(this.time, this.upperBurn, nozzle, 16 + 25 * nozzle, s.upper?.y ?? s.y)

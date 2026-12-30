@@ -155,6 +155,23 @@ test('thrusters fire toward the commanded turn, and only on the way home', () =>
   assert.equal(up.rcs, 0)
 })
 
+for (const [id, part] of [['falcon', 'crew'], ['starship', 'launch'], ['starship', 'moon']] as const)
+  test(`${id} ${part}: the upper stage steers with its engines while they burn, with gas when it coasts, and turns slowly`, () => {
+    const s = fly(startOf(id, part, true, 'climb'), (s) => s.power > 0.9)
+    for (let t = 0; t < 8; t += DT) {
+      step(s, { steer: 1, throttle: 0, engine: false })
+      assert.equal(s.rcs, 0)
+      assert.ok(Math.abs(s.spin) < 4 * deg, `${s.spin / deg}°/s`)
+    }
+    s.on = false
+    s.power = s.spin = 0
+    step(s, { steer: -1, throttle: 0, engine: false })
+    assert.ok(s.rcs < -0.9 && s.gimbal === 0)
+    s.power = 1
+    step(s, { steer: 1, throttle: 0, engine: false })
+    assert.ok(Math.abs(s.gimbal) > 0.2 && s.rcs === 0)
+  })
+
 for (const id of vehicles)
   test(`${id}: thrusters steer in thin air, grid fins in thick air`, () => {
     const s = fly(startOf(id, 'full', false), (s) => s.phase === 'boostback')

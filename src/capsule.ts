@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { ON_TOP } from './dragon.ts'
-import { add, addEngines, addNozzles, box, dark, engineLayout, lathe, letters, metal, MOUTH, tube, turners, WIND_DOWN, type Rocket } from './rockets.ts'
+import { add, addNozzles, addSwivelling, box, dark, engineLayout, lathe, letters, metal, MOUTH, swing, SWIVEL, tube, turners, WIND_DOWN, type Rocket } from './rockets.ts'
 import type { State } from './sim.ts'
 import { deg, VEHICLES } from './vehicles.ts'
 
@@ -588,12 +588,13 @@ export function buildDragonRocket(id: 'upper' | 'dragon', cargo: boolean): Rocke
   }
   let burn = 0
   return {
-    id, booster, upper, stackLength: v.length, upperNozzle: { y: 0, r: 1.3 }, finTips: [],
+    id, booster, upper, stackLength: v.length, upperNozzle: { y: 0, r: 1.3 }, finTips: [], swivel: 0,
     pose(s, dt) {
       booster.position.set(s.x - Math.sin(s.tilt) * v.ref, s.y - Math.cos(s.tilt) * v.ref, 0)
       booster.rotation.z = -s.tilt
       burn = s.result ? burn * Math.exp(-dt * WIND_DOWN) : s.power
       glow.color.setRGB(burn * 4, burn * 2.6, burn * 1.6)
+      if (id === 'upper') swing(booster, (this.swivel += (s.gimbal * SWIVEL.upper - this.swivel) * (1 - Math.exp(-dt * 6))))
       moving(id === 'dragon' ? s : null, dt)
     },
   }
@@ -618,7 +619,7 @@ export function buildStage(group: THREE.Object3D, y: number, crew: boolean) {
   }
   add(group, new THREE.CircleGeometry(1.8, 48).rotateX(Math.PI / 2), dark, 0, y + 3.05)
   add(group, mergeGeometries([4.2, 8.4, 11.9].map((h) => new THREE.TorusGeometry(1.835, 0.014, 6, 64).rotateX(Math.PI / 2).translate(0, h, 0))), metal, 0, y)
-  addEngines(group as THREE.Group, 'merlinVacuum', engineLayout('upper'), y)
+  addSwivelling(group, 'merlinVacuum', engineLayout('upper'), y)
 }
 
 /** The space station. Its origin is the port Dragon flies to, on the west end; the hub runs east.
