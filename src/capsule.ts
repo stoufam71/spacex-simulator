@@ -64,7 +64,7 @@ function picture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => vo
 }
 
 /** NASA's red worm, 100 wide and 27 high around the middle. */
-function worm(c: CanvasRenderingContext2D) {
+export function worm(c: CanvasRenderingContext2D) {
   c.save()
   c.scale(100 / 246, 100 / 246)
   c.translate(-123, -34)
