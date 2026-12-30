@@ -1,9 +1,8 @@
-// An astronaut in SpaceX's launch suit, strapped into a Dragon seat. Shapes and markings follow NASA's photos of Crew-1, Crew-3 and Crew-10.
+// An astronaut in SpaceX's launch suit, strapped into a Dragon seat. The suit's cut follows a front and back picture of it, the seat follows NASA's photos.
 // Origin between the hips, +y toward the head, +z the way they face.
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { worm } from './capsule.ts'
 import { deg } from './vehicles.ts'
 
 export const paint = (color: number, roughness: number, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness })
@@ -14,7 +13,7 @@ export function limb(a: THREE.Vector3, b: THREE.Vector3, r: number, round = 16) 
   return new THREE.CapsuleGeometry(r, way.length(), round / 4, round)
     .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(v(0, 1, 0), way.clone().normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
 }
-export const slab = (w: number, h: number, d: number, r = 0.03) => new RoundedBoxGeometry(w, h, d, 3, r)
+export const slab = (w: number, h: number, d: number, r = 0.03) => new RoundedBoxGeometry(w, h, d, r < 0.01 ? 1 : 2, r)
 export const both = (part: (side: number) => THREE.BufferGeometry[]) => [-1, 1].flatMap(part)
 export function put(parent: THREE.Object3D, parts: THREE.BufferGeometry[], material: THREE.Material) {
   const mesh = new THREE.Mesh(mergeGeometries(parts.map((p) => p.index ? p.toNonIndexed() : p)), material) // rounded boxes have no index
@@ -22,43 +21,147 @@ export function put(parent: THREE.Object3D, parts: THREE.BufferGeometry[], mater
   return mesh
 }
 
-/** The flag on the left half, NASA's worm on the right. */
-function badges() {
+type Draw = (c: CanvasRenderingContext2D) => void
+const WHITE = '#e7e5e0', BLACK = '#26272a', SEAM = '#33353a'
+
+/** Cloth, painted on a square of 1000 by 1000: 0 is the back, 250 the inside, 500 the front, 750 the outside. The top is where the sleeve or leg starts. */
+function cloth(draw: Draw, roughness = 0.78) {
   const canvas = document.createElement('canvas')
-  canvas.width = 256
-  canvas.height = 64
+  canvas.width = canvas.height = 1024
   const c = canvas.getContext('2d')!
-  for (let i = 0; i < 13; i++) { c.fillStyle = i % 2 ? '#f3f3f1' : '#b3273a'; c.fillRect(0, (i * 64) / 13, 128, 5) }
-  c.fillStyle = '#2b3566'
-  c.fillRect(0, 0, 54, 34.5)
-  c.fillStyle = '#fff'
-  for (let y = 0; y < 5; y++) for (let x = 0; x < 6; x++) c.fillRect(4 + x * 8.5, 4 + y * 6.5, 2.5, 2.5)
-  c.fillStyle = '#e8e8e6'
-  c.fillRect(128, 0, 128, 64)
-  c.translate(192, 32)
-  worm(c)
+  c.scale(1.024, 1.024)
+  c.fillStyle = WHITE
+  c.fillRect(0, 0, 1000, 1000)
+  c.lineJoin = c.lineCap = 'round'
+  draw(c)
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
-  return map
+  map.anisotropy = 8
+  return new THREE.MeshStandardMaterial({ map, roughness })
 }
-/** Shows one half of the badges, mirrored if asked. */
-function half(geometry: THREE.BufferGeometry, from: number, mirror = false) {
-  const uv = geometry.getAttribute('uv')
-  for (let i = 0; i < uv.count; i++) uv.setX(i, from + (mirror ? 1 - uv.getX(i) : uv.getX(i)) / 2)
-  return geometry
+const trace = (c: CanvasRenderingContext2D, points: number[]) => { c.beginPath(); for (let i = 0; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]) }
+const patch = (c: CanvasRenderingContext2D, color: string, ...points: number[]) => { trace(c, points); c.closePath(); c.fillStyle = color; c.fill() }
+const seam = (c: CanvasRenderingContext2D, wide: number, ...points: number[]) => { trace(c, points); c.strokeStyle = SEAM; c.lineWidth = wide; c.stroke() }
+
+const torso: Draw = (c) => {
+  for (const x of [250, 750]) patch(c, BLACK, x - 45, 430, x + 45, 430, x + 72, 560, x + 62, 700, x + 78, 1000, x - 78, 1000, x - 62, 700, x - 72, 560)
+  for (const k of [-1, 1]) {
+    seam(c, 3, 500 + k * 175, 235, 500 + k * 128, 330, 500 + k * 105, 480, 500 + k * 100, 1000) // long seams down the front and the back
+    seam(c, 3, 500 + k * 500 - k * 150, 235, 500 + k * 500 - k * 115, 330, 500 + k * 500 - k * 95, 480, 500 + k * 500 - k * 100, 1000)
+    seam(c, 5, 500 + k * 215, 120, 500 + k * 175, 175, 500 + k * 175, 290, 500 + k * 215, 335) // the yoke on the shoulder
+    seam(c, 5, 500 + k * 285, 120, 500 + k * 325, 175, 500 + k * 325, 290, 500 + k * 285, 335)
+    seam(c, 8, 500 + k * 92, 190, 500 + k * 66, 290, 500 + k * 54, 345)
+  }
+  seam(c, 15, 446, 345, 554, 345) // the notch under the collar
+}
+const leg: Draw = (c) => {
+  patch(c, BLACK, 660, 0, 890, 0, 890, 400, 660, 340)
+  seam(c, 4, 600, 0, 600, 365)
+  c.fillStyle = 'rgba(0, 0, 0, .05)' // the quilted knee
+  for (let y = 400; y < 720; y += 104) c.fillRect(395, y, 235, 52)
+  for (let y = 415; y < 720; y += 52) seam(c, 2.5, 390, y, 630, y)
+  seam(c, 5, 395, 365, 600, 365, 632, 410, 632, 725, 390, 725, 395, 365)
+}
+const sleeve = (badge: Draw): Draw => (c) => {
+  patch(c, BLACK, 600, 130, 900, 130, 915, 350, 870, 410, 630, 410, 585, 350)
+  c.save(); c.translate(745, 285); badge(c); c.restore()
+  patch(c, BLACK, 180, 330, 300, 330, 290, 600, 215, 600) // inside the upper arm
+  for (const x of [0, 1000]) { // ribbed elbow, on the seam at the back
+    seam(c, 5, x - 135, 500, x - 100, 460, x + 100, 460, x + 135, 500, x + 135, 690, x + 100, 730, x - 100, 730, x - 135, 690, x - 135, 500)
+    patch(c, '#1b1c1e', x - 112, 515, x - 82, 480, x + 82, 480, x + 112, 515, x + 112, 675, x + 82, 710, x - 82, 710, x - 112, 675)
+    c.fillStyle = '#34363a'
+    for (let y = 492; y < 705; y += 17) c.fillRect(x - 100, y, 200, 5)
+  }
+  patch(c, BLACK, 715, 765, 790, 765, 790, 930, 900, 945, 900, 1000, 610, 1000, 610, 945, 715, 930) // forearm and cuff
+}
+const flag: Draw = (c) => { // stars to the front
+  c.fillStyle = '#b3273a'; c.fillRect(-82, -47, 164, 94)
+  c.fillStyle = '#f4f4f2'
+  for (let i = 1; i < 13; i += 2) c.fillRect(-78, -43 + (i * 86) / 13, 156, 6.6)
+  c.fillStyle = '#2b3566'; c.fillRect(-78, -43, 66, 46)
+  c.fillStyle = '#fff'
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 6; x++) c.fillRect(-73 + x * 10, -39 + y * 8.5, 3, 3)
+}
+const swoosh: Draw = (c) => { // drawn the other way round, because the right sleeve shows it mirrored
+  c.scale(-1, 1)
+  patch(c, '#2f62b5', -70, 45, -20, -8, 25, 45)
+  c.strokeStyle = '#f2f2f0'
+  c.lineWidth = 9
+  c.beginPath(); c.moveTo(-62, 40); c.quadraticCurveTo(-5, -18, 78, -52); c.stroke()
 }
 
-const PEOPLE = [[0x8d5a3c, 0x17110e], [0xe0b196, 0x5a3b24], [0xc48a66, 0x1d1613], [0xe6bda4, 0x8a6a45]] // skin and hair
-let shared: ReturnType<typeof materials> | undefined
-const materials = () => ({
-  white: paint(0xe6e6e3, 0.72), hard: paint(0xf0f1f2, 0.22), fabric: paint(0x4a4d52, 0.9), boot: paint(0x2c2e33, 0.62), black: paint(0x121316, 0.85), seam: paint(0x6d7176, 0.8),
-  dome: paint(0x8f98a6, 0.16, 0.2), shell: paint(0xdfe1e3, 0.35), carbon: paint(0x15171a, 0.4, 0.2), steel: paint(0xa4a9af, 0.35, 0.8), marks: new THREE.MeshStandardMaterial({ map: badges(), roughness: 0.8 }),
-  glass: new THREE.MeshStandardMaterial({ color: 0x9fb4d0, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.3, envMapIntensity: 5, depthWrite: false }),
-})
+/** A smooth sleeve along a path. Every stop is x, y, z, then half its width and half its depth. `front` and `out` say which way the cloth faces, `last` where its front has turned to at the end. */
+function sew(stops: number[][], front: THREE.Vector3, out: THREE.Vector3, along = 32, round = 28, last = front) {
+  const path = new THREE.CatmullRomCurve3(stops.map(([x, y, z]) => v(x, y, z)))
+  const size = new THREE.CatmullRomCurve3(stops.map((s) => v(s[3], s[4], 0)), false, 'catmullrom', 0.5)
+  const at: number[] = [], normal: number[] = [], uv: number[] = [], index: number[] = []
+  for (let i = 0; i <= along; i++) {
+    const t = i / along, p = path.getPoint(t), way = path.getTangent(t), r = size.getPoint(t)
+    const f = front.clone().lerp(last, t)
+    f.addScaledVector(way, -f.dot(way)).normalize()
+    const side = way.clone().cross(f)
+    if (side.dot(out) < 0) side.negate()
+    for (let j = 0; j <= round; j++) {
+      const a = (j / round - 0.5) * 2 * Math.PI
+      const q = p.clone().addScaledVector(side, Math.sin(a) * r.x).addScaledVector(f, Math.cos(a) * r.y)
+      const n = side.clone().multiplyScalar(Math.sin(a) / r.x).addScaledVector(f, Math.cos(a) / r.y).normalize()
+      at.push(q.x, q.y, q.z); normal.push(n.x, n.y, n.z); uv.push(j / round, 1 - t)
+      if (i === along || j === round) continue
+      const k = i * (round + 1) + j, turned = side.clone().cross(f).dot(way) < 0
+      index.push(...(turned ? [k, k + 1, k + round + 1, k + 1, k + round + 2, k + round + 1] : [k, k + round + 1, k + 1, k + 1, k + round + 1, k + round + 2]))
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  g.setIndex(index)
+  return g
+}
 
-/** Returns the parts that move: the head, and the arms from the shoulders. */
-export function buildAstronaut(parent: THREE.Object3D, who: number) {
-  const m = (shared ??= materials())
+/** The helmet's outside in a direction: an egg, leaning back at the top. */
+function shellAt(way: THREE.Vector3, lift = 0) {
+  const d = way.clone().normalize(), t = d.clone().applyAxisAngle(v(1, 0, 0), 0.32)
+  return d.multiplyScalar((0.15 + lift) / Math.hypot(t.x / 0.88, t.y / 1.14, t.z / 1.03))
+}
+/** Points around an axis on that egg. `wide` gives the angle from the axis, for 0 at the top, then clockwise. */
+const loop = (axis: THREE.Vector3, wide: (a: number) => number, share: number, lift: number, n: number) => {
+  const right = v(1, 0, 0), up = right.clone().cross(axis).negate().normalize()
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * 2 * Math.PI, w = wide(a) * share
+    return shellAt(axis.clone().normalize().multiplyScalar(Math.cos(w)).addScaledVector(up, Math.sin(w) * Math.cos(a)).addScaledVector(right, Math.sin(w) * Math.sin(a)), lift)
+  })
+}
+/** A plate on the helmet inside such a loop, bulging a little. */
+function plate(axis: THREE.Vector3, wide: (a: number) => number, lift: number, bulge: number) {
+  const n = 56, rings = 8, at: THREE.Vector3[] = [], index: number[] = []
+  for (let r = 0; r <= rings; r++) at.push(...loop(axis, wide, r / rings, lift + bulge * (1 - (r / rings) ** 4), n))
+  for (let r = 0; r < rings; r++) for (let i = 0; i < n; i++) {
+    const a = r * n + i, b = r * n + ((i + 1) % n)
+    index.push(a, b, a + n, b, b + n, a + n)
+  }
+  const g = new THREE.BufferGeometry().setFromPoints(at)
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(at.flatMap(() => [0, 0]), 2))
+  g.setIndex(index)
+  g.computeVertexNormals()
+  return g
+}
+const rope = (points: THREE.Vector3[], r: number, closed = false) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, closed), closed ? 64 : 16, r, 6, closed)
+
+let one: THREE.Group | undefined
+/** Adds an astronaut in a seat. Returns the parts that move: the head, and the arms from the shoulders. */
+export function buildAstronaut(parent: THREE.Object3D) {
+  const who = (one ??= makeAstronaut()).clone() // they share their shapes and cloth
+  parent.add(who)
+  return { head: who.getObjectByName('head')!, arms: who.getObjectByName('arms')! }
+}
+
+function makeAstronaut() {
+  const parent = new THREE.Group()
+  const m = {
+    hard: paint(0xf1f1ef, 0.2), neck: paint(0x2b2c2f, 0.88), white: paint(0xe7e5e0, 0.78), glove: paint(0x2a2b2e, 0.7), boot: paint(0x4b4946, 0.48), sole: paint(0x34332f, 0.7), dark: paint(0x1d1e21, 0.5),
+    visor: new THREE.MeshStandardMaterial({ color: 0x030304, roughness: 0.05, metalness: 0.4, envMapIntensity: 4 }), black: paint(0x121316, 0.85), shell: paint(0xdfe1e3, 0.35), carbon: paint(0x15171a, 0.4, 0.2), steel: paint(0xa4a9af, 0.35, 0.8),
+  }
 
   // Seat: a white shell with black cushions, wings beside the helmet, and a frame under the legs
   const back = new THREE.Shape([[-0.15, -0.14], [0.15, -0.14], [0.27, 0.12], [0.285, 0.52], [0.2, 0.7], [0.18, 0.93], [0.1, 1], [-0.1, 1], [-0.18, 0.93], [-0.2, 0.7], [-0.285, 0.52], [-0.27, 0.12]].map(([x, y]) => new THREE.Vector2(x, y)))
@@ -70,65 +173,52 @@ export function buildAstronaut(parent: THREE.Object3D, who: number) {
   put(parent, [...both((k) => [limb(v(k * 0.2, 0.06, 0.36), v(k * 0.2, -0.3, 0.7), 0.014)]), slab(0.42, 0.03, 0.17, 0.012).rotateX(0.75).translate(0, -0.3, 0.74), limb(v(-0.2, -0.1, 0.51), v(0.2, -0.1, 0.51), 0.012)], m.carbon)
 
   // Suit
-  const thigh = (k: number) => [v(k * 0.095, 0.045, 0.03), v(k * 0.12, 0.2, 0.42)] as const
-  put(parent, [limb(v(0, 0.12, 0), v(0, 0.38, 0), 0.16).scale(1.14, 1, 0.84), limb(v(-0.135, 0.455, -0.005), v(0.135, 0.455, -0.005), 0.08),
-    ...both((k) => [limb(...thigh(k), 0.083), limb(v(k * 0.12, 0.2, 0.42), v(k * 0.122, 0.12, 0.49), 0.081)])], m.white)
-  const neck = new THREE.LatheGeometry([[0.13, 0.485], [0.112, 0.525], [0.1, 0.56], [0.097, 0.62]].map(([r, y]) => new THREE.Vector2(r, y)), 32).scale(1.05, 1, 0.95)
-  put(parent, [neck, ...both((k) => [limb(v(k * 0.158, 0.1, -0.01), v(k * 0.165, 0.33, -0.02), 0.035), // panels down the sides, and inside the thighs
-    limb(v(k * 0.055, 0.06, 0.06), v(k * 0.07, 0.17, 0.34), 0.055)])], m.fabric)
-  // The seam across the chest, and the quilting over the knees
-  const chest = [v(-0.112, 0.505, 0.07), v(-0.088, 0.45, 0.112), v(-0.05, 0.372, 0.136), v(0.05, 0.372, 0.136), v(0.088, 0.45, 0.112), v(0.112, 0.505, 0.07)]
-  put(parent, chest.slice(1).map((p, i) => limb(chest[i], p, 0.0075, 8)), m.fabric)
-  put(parent, both((k) => [0.72, 0.84, 0.96].map((t) => {
-      const [a, b] = thigh(k), way = b.clone().sub(a), at = a.clone().addScaledVector(way, t)
-      return new THREE.TorusGeometry(0.0825, 0.0025, 6, 32).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(v(0, 0, 1), way.normalize())).translate(at.x, at.y, at.z)
-    })), m.seam)
-  put(parent, both((k) => [limb(v(k * 0.122, 0.1, 0.5), v(k * 0.125, -0.13, 0.67), 0.069), new THREE.TorusGeometry(0.07, 0.008, 8, 32).rotateX(0.94).translate(k * 0.1228, 0.06, 0.53), // knee-high boots
-    limb(v(k * 0.126, -0.18, 0.7), v(k * 0.13, -0.09, 0.82), 0.047)]), m.boot)
-  put(parent, both((k) => [slab(0.044, 0.3, 0.012, 0.005).rotateX(-0.1).rotateZ(-k * 0.2).translate(k * 0.075, 0.32, 0.142), slab(0.044, 0.1, 0.012, 0.005).rotateX(-0.75).translate(k * 0.106, 0.49, 0.095), slab(0.044, 0.012, 0.2, 0.005).translate(k * 0.112, 0.534, -0.03), limb(v(0, 0.15, 0.145), v(k * 0.2, 0.05, -0.02), 0.013, 8)]), m.black) // harness
-  put(parent, [tubeAlong([v(-0.12, 0.2, 0.24), v(-0.2, 0.22, 0.24), v(-0.25, 0.1, 0.14), v(-0.24, -0.08, 0.05)], 0.014)], m.carbon) // air and power, from the seat to the right thigh
-  put(parent, [slab(0.06, 0.06, 0.02, 0.006).translate(0, 0.17, 0.142), slab(0.05, 0.03, 0.05, 0.008).translate(-0.125, 0.205, 0.24)], m.steel)
-  put(parent, [half(new THREE.PlaneGeometry(0.05, 0.025), 0.5).translate(0.0, 0.345, 0.137)], m.marks)
+  put(parent, [sew([[0, 0.535, -0.005, 0.088, 0.078], [0, 0.51, -0.005, 0.15, 0.088], [0, 0.465, -0.005, 0.192, 0.104], [0, 0.4, 0, 0.196, 0.124], [0, 0.28, 0, 0.18, 0.128], [0, 0.12, 0, 0.17, 0.124], [0, 0.02, 0, 0.186, 0.13], [0, -0.04, 0, 0.17, 0.12]], v(0, 0, 1), v(1, 0, 0), 40, 40)], cloth(torso))
+  put(parent, both((k) => [sew([[k * 0.09, 0.03, -0.02, 0.092, 0.092], [k * 0.105, 0.09, 0.13, 0.09, 0.09], [k * 0.115, 0.165, 0.3, 0.082, 0.082], [k * 0.12, 0.195, 0.435, 0.078, 0.08], [k * 0.122, 0.12, 0.52, 0.074, 0.074], [k * 0.123, 0.04, 0.575, 0.066, 0.066]], v(0, 1, 0.6), v(k, 0, 0))]), cloth(leg))
+  put(parent, both((k) => [ // tall boots
+    sew([[k * 0.123, 0.082, 0.548, 0.077, 0.077], [k * 0.123, 0.03, 0.583, 0.074, 0.074], [k * 0.125, -0.07, 0.65, 0.064, 0.066], [k * 0.126, -0.15, 0.705, 0.052, 0.056], [k * 0.126, -0.2, 0.74, 0.048, 0.054]], v(0, 0.6, 0.8), v(k, 0, 0), 24, 28),
+    limb(v(k * 0.126, -0.185, 0.725), v(k * 0.132, -0.105, 0.83), 0.047)]), m.boot)
+  const cuff = (k: number, y: number, z: number, r: number, tube: number) => new THREE.TorusGeometry(r, tube, 8, 40).rotateX(0.98).translate(k * 0.123, y, z)
+  put(parent, both((k) => [cuff(k, 0.082, 0.548, 0.0745, 0.0035), cuff(k, 0.045, 0.573, 0.0755, 0.0018), rope([v(k * 0.123, 0.09, 0.64), v(k * 0.124, 0.02, 0.678), v(k * 0.126, -0.06, 0.717), v(k * 0.128, -0.11, 0.752)], 0.0018),
+    slab(0.088, 0.21, 0.02, 0.009).rotateX(0.92).translate(k * 0.129, -0.175, 0.806)]), m.sole)
+  put(parent, both((k) => [sew([[0.025, 0.155, 0.13], [0.05, 0.28, 0.129], [0.08, 0.4, 0.118], [0.098, 0.465, 0.093], [0.107, 0.508, 0.062], [0.112, 0.531, 0], [0.112, 0.522, -0.075], [0.112, 0.44, -0.135]].map(([x, y, z]) => [k * x, y, z, 0.022, 0.0045]), v(0, 0, 1), v(k, 0, 0), 40, 12, v(0, 1, -0.6)), limb(v(0, 0.15, 0.137), v(k * 0.2, 0.05, -0.02), 0.013, 8)]), m.black) // harness
+  put(parent, [rope([v(-0.12, 0.2, 0.24), v(-0.2, 0.22, 0.24), v(-0.25, 0.1, 0.14), v(-0.24, -0.08, 0.05)], 0.014)], m.carbon) // air and power, from the seat to the right thigh
+  put(parent, [slab(0.06, 0.06, 0.02, 0.006).translate(0, 0.16, 0.142), slab(0.05, 0.03, 0.05, 0.008).translate(-0.125, 0.222, 0.24)], m.steel)
 
-  // Helmet: the clear visor runs from the chin over the crown, in a thick white rim. Under it a grey dome, and the face.
+  // Helmet: a glossy black visor, narrow at the chin, in a white shell with a raised plate over the crown
   const head = new THREE.Group()
+  head.name = 'head'
   head.position.set(0, 0.715, 0.01)
-  const open = 66 * deg, tip = 52 * deg // half of the opening, and how far it leans forward from straight up
-  const egg = (g: THREE.BufferGeometry) => g.rotateX(tip).scale(0.94, 1.08, 1.08)
-  const R = 0.15
-  put(head, [egg(new THREE.SphereGeometry(R, 40, 28, 0, Math.PI * 2, open, Math.PI - open)), egg(new THREE.TorusGeometry(R * Math.sin(open), 0.0135, 12, 56).rotateX(Math.PI / 2).translate(0, R * Math.cos(open), 0))], m.hard)
-  put(head, [egg(new THREE.TorusGeometry(R * Math.sin(open) - 0.014, 0.004, 8, 56).rotateX(Math.PI / 2).translate(0, R * Math.cos(open) + 0.004, 0)), slab(0.034, 0.024, 0.02, 0.004).rotateX(0.5).translate(0, -0.108, 0.115),
-    ...both((k) => [new THREE.CylinderGeometry(0.009, 0.009, 0.006, 16).rotateZ(Math.PI / 2).translate(k * 0.139, -0.035, 0.03)])], m.black)
-  put(head, [new THREE.SphereGeometry(0.132, 32, 24, 0, Math.PI * 2, 60 * deg, 120 * deg).rotateX(82 * deg).scale(0.93, 1.05, 1.02)], m.dome)
-  const [skin, hair] = PEOPLE[who % PEOPLE.length]
-  put(head, [new THREE.SphereGeometry(0.092, 24, 18).scale(0.86, 1.14, 1).translate(0, -0.012, 0.022), limb(v(0, 0.014, 0.106), v(0, -0.014, 0.113), 0.0075, 8), slab(0.034, 0.006, 0.01, 0.002).translate(0, -0.052, 0.104)], paint(skin, 0.6))
-  put(head, [new THREE.SphereGeometry(0.097, 24, 14, 0, Math.PI * 2, 0, 66 * deg).rotateX(-0.35).scale(0.9, 1.14, 1).translate(0, -0.012, 0.018), ...both((k) => [slab(0.022, 0.0035, 0.006, 0.0015).translate(k * 0.029, 0.03, 0.106), new THREE.SphereGeometry(0.0045, 10, 8).scale(1.3, 1, 1).translate(k * 0.029, 0.013, 0.105)])], paint(hair, 0.8))
-  put(head, [egg(new THREE.SphereGeometry(R * 0.995, 40, 20, 0, Math.PI * 2, 0, open))], m.glass)
+  const face = v(0, -0.1, 1), crown = v(0, 0.75, -0.66)
+  const visor = (a: number) => (49 + 5 * Math.cos(a) ** 2 - 7 * Math.sin(a) ** 2 * (1 - Math.cos(a))) * deg
+  const top = (a: number) => (54 + 7 * Math.sin(a) ** 2) * deg
+  const egg = new THREE.SphereGeometry(1, 44, 30), at = egg.getAttribute('position')
+  for (let i = 0; i < at.count; i++) { const p = shellAt(new THREE.Vector3().fromBufferAttribute(at, i)); at.setXYZ(i, p.x, p.y, p.z) }
+  egg.computeVertexNormals()
+  put(head, [egg, plate(crown, top, 0.0005, 0.005), rope(loop(face, visor, 1.06, 0.001, 72), 0.0075, true)], m.hard)
+  put(head, [rope(loop(crown, top, 1, 0.0008, 72), 0.0016, true), rope(loop(face, visor, 0.995, 0.004, 72), 0.0035, true)], m.dark)
+  put(head, [plate(face, visor, 0.003, 0.007)], m.visor)
   parent.add(head)
+  put(parent, [sew([[0, 0.7, -0.01, 0.074, 0.08], [0, 0.62, -0.008, 0.076, 0.082], [0, 0.56, -0.006, 0.084, 0.08], [0, 0.52, -0.005, 0.104, 0.086]], v(0, 0, 1), v(1, 0, 0), 20, 32)], m.neck)
 
-  // Arms, from the shoulders: dark patches with the flag, elbows and forearm panels, and gloves with fingers
+  // Arms, from the shoulders
   const arms = new THREE.Group()
+  arms.name = 'arms'
   arms.position.set(0, 0.455, 0)
-  const shoulder = (k: number) => v(k * 0.205, 0, 0), elbow = (k: number) => v(k * 0.25, -0.24, 0.09), wrist = (k: number) => v(k * 0.17, -0.2, 0.33)
-  put(arms, both((k) => [limb(shoulder(k), elbow(k), 0.062), limb(elbow(k), wrist(k), 0.052)]), m.white)
-  const sleeve = (k: number, r: number, from: number, to: number, wide: number) => { // a patch on the outside of the upper arm
-    const a = shoulder(k), way = elbow(k).sub(a), at = a.clone().addScaledVector(way, (from + to) / 2)
-    return new THREE.CylinderGeometry(r, r, way.length() * (to - from), 20, 1, true, k * 90 * deg - wide / 2, wide).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(v(0, -1, 0), way.normalize()))
-      .translate(at.x, at.y, at.z)
-  }
+  const arm = (k: number) => sew([[k * 0.13, 0.005, -0.005, 0.05, 0.066], [k * 0.195, -0.015, 0, 0.072, 0.076], [k * 0.228, -0.11, 0.025, 0.066, 0.07], [k * 0.248, -0.205, 0.085, 0.056, 0.056], [k * 0.224, -0.218, 0.2, 0.054, 0.054], [k * 0.178, -0.168, 0.315, 0.043, 0.043]], v(0, 0.1, 1), v(k, 0.2, 0), 32, 28, v(0, 1, 0.1))
+  put(arms, [arm(1)], cloth(sleeve(flag)))
+  put(arms, [arm(-1)], cloth(sleeve(swoosh)))
+  // Gloves: white over the back of the hand, dark palm and fingers
+  const hand = (k: number) => { const wrist = v(k * 0.178, -0.168, 0.315), aim = v(-k * 0.3, 0.14, 0.95).normalize(); return { aim, wrist, palm: wrist.clone().addScaledVector(aim, 0.08) } }
+  put(arms, both((k) => { const { aim, wrist, palm } = hand(k); return [limb(wrist.clone().addScaledVector(aim, 0.02).add(v(0, 0.004, 0)), palm.clone().addScaledVector(aim, -0.022).add(v(0, 0.004, 0)), 0.038)] }), m.white)
   put(arms, both((k) => {
-    const w = wrist(k), aim = w.clone().sub(elbow(k)).normalize(), palm = w.clone().addScaledVector(aim, 0.075)
-    return [sleeve(k, 0.0645, 0.02, 0.62, 2.5), limb(elbow(k).add(v(k * 0.012, -0.012, -0.012)), elbow(k).add(v(k * 0.01, 0.012, 0.04)), 0.05), limb(elbow(k).lerp(w, 0.35).add(v(k * 0.024, -0.008, 0)), elbow(k).lerp(w, 0.85).add(v(k * 0.024, -0.008, 0)), 0.032),
-      limb(w.clone().addScaledVector(aim, 0.02), palm, 0.037), limb(palm.clone().add(v(-k * 0.03, 0.012, -0.025)), palm.clone().add(v(-k * 0.052, 0.012, 0.03)), 0.0125, 8),
-      ...[-1.5, -0.5, 0.5, 1.5].flatMap((f) => { // each finger bends once, over the knee
-        const root = palm.clone().add(v(f * 0.019, 0.006, 0.02)), joint = root.clone().addScaledVector(aim, 0.045).add(v(0, -0.004, 0))
-        return [limb(root, joint, 0.0112, 8), limb(joint, joint.clone().addScaledVector(aim, 0.022).add(v(0, -0.026, 0)), 0.0105, 8)]
+    const { aim, wrist, palm } = hand(k)
+    return [limb(wrist.clone().add(v(0, -0.012, 0)), palm.clone().add(v(0, -0.011, 0)), 0.035), limb(palm.clone().add(v(-k * 0.026, 0.004, -0.03)), palm.clone().add(v(-k * 0.055, 0.004, 0.028)), 0.0125, 10),
+      ...[-1.5, -0.5, 0.5, 1.5].flatMap((f) => { // each finger bends over the knee
+        const root = palm.clone().add(v(f * 0.0195, 0.004, 0.018)), joint = root.clone().addScaledVector(aim, 0.045).add(v(0, -0.004, 0))
+        return [limb(root, joint, 0.0116, 8), limb(joint, joint.clone().addScaledVector(aim, 0.022).add(v(0, -0.026, 0)), 0.0108, 8)]
       })]
-  }), m.fabric)
-  put(arms, both((k) => { const w = wrist(k), aim = w.clone().sub(elbow(k)).normalize(); return [limb(w.clone().addScaledVector(aim, -0.012), w.clone().addScaledVector(aim, 0.012), 0.044)] }), m.boot) // cuffs
-  put(arms, both((k) => [half(sleeve(k, 0.0658, 0.2, 0.44, 1.35), 0, k > 0)]), m.marks) // stars to the front
+  }), m.glove)
   parent.add(arms)
-  return { head, arms }
+  return parent
 }
-
-const tubeAlong = (points: THREE.Vector3[], r: number) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 24, r, 10)

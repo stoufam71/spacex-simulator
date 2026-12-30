@@ -78,12 +78,12 @@ export function buildCabin(reflections: THREE.Texture | null) {
   crew.position.set(0, 0.8, 0.2)
   crew.rotation.x = -RECLINE
   scene.add(crew)
-  const heads: THREE.Group[] = [], arms: THREE.Group[] = []
+  const heads: THREE.Object3D[] = [], arms: THREE.Object3D[] = []
   for (const x of SEATS) {
     const seat = new THREE.Group()
     seat.position.x = x
     crew.add(seat)
-    const { head, arms: pair } = buildAstronaut(seat, heads.length)
+    const { head, arms: pair } = buildAstronaut(seat)
     heads.push(head)
     arms.push(pair)
   }
