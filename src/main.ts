@@ -122,6 +122,7 @@ function showTouches() {
 }
 
 const chasing = () => kids.ride ? !kids.quiet && /chase/i.test(kids.camera) : playing && /chase/i.test(camera())
+const turning = () => chasing() || (playing && !kids.ride && camera() === 'Cabin') // dragging turns the camera
 const cameras = (): CameraMode[] => CAMERAS.filter((c) => c === 'Docking view' ? state.phase === 'docking' : c !== 'Cabin' || (crewed(state) && state.result?.ok !== false))
 const camera = () => cameras().includes(chosen) ? chosen : 'Onboard'
 const nextCamera = () => { const all = cameras(); chosen = all[(all.indexOf(camera()) + 1) % all.length] }
@@ -240,21 +241,21 @@ $('auto').addEventListener('click', () => setAuto(false))
 $('tap-speed').addEventListener('click', nextSpeed)
 $('tap-camera').addEventListener('click', nextCamera)
 $('tap-view').addEventListener('click', () => view.resetTurn())
-// Drag the picture to turn the chase camera around the rocket. Two fingers, or the wheel, zoom
+// Drag the picture to turn the chase camera around the rocket, or the cabin's around the crew. Two fingers, or the wheel, zoom the chase camera
 const canvas = $('view')
 const fingers = new Map<number, { x: number; y: number }>()
 const spread = () => { const [a, b] = [...fingers.values()]; return Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) }
 canvas.addEventListener('pointerdown', (e) => {
-  if (!chasing() || fingers.size > 1 || e.button) return
+  if (!turning() || fingers.size > 1 || e.button) return
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
   canvas.setPointerCapture(e.pointerId)
 })
 canvas.addEventListener('pointermove', (e) => {
   const from = fingers.get(e.pointerId)
-  if (!from || !chasing()) return
+  if (!from || !turning()) return
   const before = fingers.size > 1 ? spread() : 0
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-  if (before) return view.zoom(before / spread())
+  if (before) return chasing() ? view.zoom(before / spread()) : undefined
   const full = (Math.PI * 2) / innerHeight
   view.turn((from.x - e.clientX) * full, (e.clientY - from.y) * full)
 })
@@ -347,8 +348,8 @@ function frame(now: number) {
   }
   sound.update((state.result ? view.burn : state.power) * (kids.ride ? 0.4 : 1), Math.sqrt(state.engines || 0.5), airAt(state) / 1.225, state.result ? 0 : dynamicPressure(state), kids.ride ? kids.quiet : !playing || paused.open)
   $('escape-key').hidden = $('escape-hint').hidden = !canEscape(state)
-  document.body.classList.toggle('chasing', chasing())
-  $('tap-view').hidden = !chasing() || !view.turned
+  document.body.classList.toggle('turning', turning())
+  $('tap-view').hidden = !turning() || !view.turned
   jump.hidden = !auto || !playing || !jump.firstChild
   document.body.classList.toggle('piloted', auto && playing && !state.result)
   for (const b of jump.children) {

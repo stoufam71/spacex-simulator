@@ -37,7 +37,16 @@ const newScene = (s: State) => (pastOrbit(s) && s.phase !== 'touchdown') || s.ph
 const leaving = (s: State) => (s.phase === 'tli' ? clamp((s.vx - ORBIT_SPEED) / (MOON_SPEED - ORBIT_SPEED), 0, 1) : 0)
 const SUNLIGHT = new THREE.Color(0xfff0dc), MOONLIGHT = new THREE.Color(0xfffaf2)
 const AIR = [new THREE.Color(0xa9c8f0), new THREE.Color(0x5c5444)], MOONDUST = [new THREE.Color(0x05060a), new THREE.Color(0x8d8880)] // light from above and below
-const SEATED: Record<'eye' | 'look' | 'up', [number, number, number]> = { eye: [-0.62, 1.8, -0.8], look: [0.1, 1.5, 0.5], up: [-0.15, 0.7, -0.7] } // in the capsule's own axes
+/** The Cabin camera's place, what it looks at and its roll, in the capsule's own axes: over the right shoulder of the crew, or turned around them. In front it slips between the crew and the console. */
+function insideView(across: number, up: number) {
+  const a = across - 2.482, z = Math.cos(a), b = across + 0.197
+  const front = THREE.MathUtils.smoothstep(z, -0.5, 0.4)
+  return {
+    eye: new THREE.Vector3(1.012 * Math.sin(a), 1.8 - 0.2 * front + up * (1 - 0.9 * front), 1.012 * (z < 0 ? z : z / (1 + 4 * z))),
+    look: new THREE.Vector3(0.51 * Math.sin(b), 1.5 - 0.3 * front, 0.51 * Math.cos(b)),
+    roll: 0.362 * (1 - front),
+  }
+}
 const OVER = 6.4 // the camera looks this far below the middle of what it frames around Dragon, so the capsule is centred when nothing hangs above it
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -87,6 +96,7 @@ export class View {
   private above = 1 // share of the window left over the menu, flight display or score
   private offset = new THREE.Vector3(0, 0, 200)
   private lastMode: CameraMode | null = null
+  private glance = { across: 0, up: 0, homing: false } // how far the player has turned the Cabin camera, radians, and raised it, metres
   private shown: ModelId = 'falcon' // the model the flight uses now
   private dropped: { group: THREE.Group; tilt: number; age: number; back: number; ref: number; push: number } | null = null // the booster the ship left behind
   private failed: { rocket: Rocket; state: State; age: number } | null = null // the rocket Dragon escaped from
@@ -475,8 +485,15 @@ export class View {
     }
   }
 
-  /** Turns the chase camera around the rocket, in radians. It stays there until reset. */
+  /** Turns the chase camera around the rocket, in radians, or the cabin's around the crew. It stays there until reset. */
   turn(across: number, up: number) {
+    if (this.lastMode === 'Cabin') {
+      const g = this.glance
+      g.homing = false
+      g.across += across
+      g.up = clamp(g.up + up * 0.4, -0.1, 0.95) // between the seats and the hatch
+      return
+    }
     this.homing = false
     this.across += across
     const rise = Math.asin(this.offset.y / this.offset.length())
@@ -490,13 +507,21 @@ export class View {
     if (Math.abs(this.zoomed - 1) < 0.01) this.zoomed = 1
   }
 
-  /** Brings the chase camera back to its usual place. */
+  /** Brings the chase camera, or the one in the cabin, back to its usual place. */
   resetTurn() {
+    if (this.lastMode === 'Cabin') {
+      this.glance.homing = true
+      this.glance.across = Math.atan2(Math.sin(this.glance.across), Math.cos(this.glance.across)) // the short way round
+      return
+    }
     this.homing = true
     this.across = Math.atan2(Math.sin(this.across), Math.cos(this.across)) // the short way round
   }
 
-  get turned() { return !this.homing && (this.across !== 0 || this.up !== 0 || this.zoomed !== 1) }
+  get turned() {
+    if (this.lastMode === 'Cabin') return !this.glance.homing && (this.glance.across !== 0 || this.glance.up !== 0)
+    return !this.homing && (this.across !== 0 || this.up !== 0 || this.zoomed !== 1)
+  }
 
   private aim(s: State, rocket: Rocket, dt: number, mode: CameraMode, power: number, sun: THREE.Vector3) {
     const v = VEHICLES[s.id]
@@ -535,9 +560,16 @@ export class View {
       fov = tall ? 84 : 62
       const capsule = (s.id === 'falcon' ? rocket.upper : rocket.booster).getObjectByName('dragon')!
       capsule.updateWorldMatrix(true, false)
-      this.camera.position.set(...SEATED.eye).applyMatrix4(capsule.matrixWorld)
-      this.camera.up.set(...SEATED.up).transformDirection(capsule.matrixWorld)
-      this.camera.lookAt(new THREE.Vector3(...SEATED.look).applyMatrix4(capsule.matrixWorld))
+      if (this.glance.homing) {
+        const left = calm.matches ? 0 : Math.exp(-dt * 6)
+        this.glance.across *= left
+        this.glance.up *= left
+      }
+      const { eye, look, roll } = insideView(this.glance.across, this.glance.up)
+      this.camera.position.copy(eye.applyMatrix4(capsule.matrixWorld))
+      this.camera.up.set(0, 1, 0).transformDirection(capsule.matrixWorld)
+      this.camera.lookAt(look.applyMatrix4(capsule.matrixWorld))
+      this.camera.rotateZ(roll)
       if (tall) this.camera.rotateX(-Math.atan((1 - above) * Math.tan((fov * Math.PI) / 360))) // above the flight display
     } else if (mode === 'Onboard') {
       near = 0.3

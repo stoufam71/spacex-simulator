@@ -47,7 +47,7 @@ Every push to `main` runs the tests and publishes the game to Firebase Hosting (
 | `Space` | Engines on / off at any time, as often as you like. Near the end of the climb it separates the stages |
 | `F` | Game speed: 1x, 2x, 4x, 8x |
 | `C` | Camera: Chase, Steady chase, Ground, Steady ground, Onboard, Cabin with a crew on board, and Docking view while Dragon docks. The steady ones never shake. Onboard looks up at the upper stage while the stages part. Cabin sits behind the astronauts in Crew Dragon, whose three screens show the flight as it happens. Docking view looks out of Dragon's nose: put the crosshair on the port's cross, and it turns green when you are level enough to dock. Also works after the flight ends |
-| Drag, `V` | Turn the Chase camera around the rocket, put it back |
+| Drag, `V` | Turn the Chase camera around the rocket, or the Cabin camera around the crew. Put it back |
 | Scroll, `+`, `-` | Zoom the Chase camera |
 | `P` | Pause |
 | `R` | Retry |
@@ -57,7 +57,7 @@ The message at the top of the screen tells you what to do next.
 
 ### Tablets and phones
 
-Flight buttons appear on touch screens: tilt under the left thumb, throttle and **Engine** under the right, with speed, camera and pause at the top. Drag the picture to turn the Chase camera, pinch to zoom, and tap **Reset view** to put it back. Phones and tablets work either way round.
+Flight buttons appear on touch screens: tilt under the left thumb, throttle and **Engine** under the right, with speed, camera and pause at the top. Drag the picture to turn the Chase or Cabin camera, pinch to zoom the Chase camera, and tap **Reset view** to put it back. Phones and tablets work either way round.
 
 ## Kids' rides
 
