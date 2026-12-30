@@ -1,12 +1,12 @@
 import { Sound } from './audio.ts'
-import { canEscape } from './dragon.ts'
+import { canEscape, crewed } from './dragon.ts'
 import { fly, pilot, skipQuiet, startOf } from './guidance.ts'
 import { Hangar, MODELS } from './hangar.ts'
 import { $, forTouch, LEG_NAMES, phaseName, phasesOf, resetHud, showResult, updateHud } from './hud.ts'
 import { KidsScreen } from './kidsScreen.ts'
 import { airAt, DT, dynamicPressure, inPlace, LEGS, onPad, step, timeWarp, type Input, type Leg, type Part, type State } from './sim.ts'
 import type { VehicleId } from './vehicles.ts'
-import { CAMERAS, View } from './view.ts'
+import { CAMERAS, View, type CameraMode } from './view.ts'
 
 const view = new View($<HTMLCanvasElement>('view'))
 const hangar = new Hangar($<HTMLCanvasElement>('view'), $('hangar'), view.reflections)
@@ -33,7 +33,7 @@ function cutTo(text: string) {
 
 let playing = false
 let looking = false // the rocket viewer is open
-let camera = 0
+let chosen: CameraMode = 'Chase'
 let engineKey = false
 let escapeKey = false
 let wasUrgent = false
@@ -120,9 +120,10 @@ function showTouches() {
   for (const b of $('pads').querySelectorAll<HTMLElement>('[data-key]')) b.classList.toggle('down', keys.includes(b.dataset.key!))
 }
 
-const chasing = () => kids.ride ? !kids.quiet && /chase/i.test(kids.camera) : playing && /chase/i.test(CAMERAS[camera])
-const cameras = () => CAMERAS.length - (state.phase === 'docking' ? 0 : 1) // the docking view comes last
-const nextCamera = () => { camera = (camera + 1) % cameras() }
+const chasing = () => kids.ride ? !kids.quiet && /chase/i.test(kids.camera) : playing && /chase/i.test(camera())
+const cameras = (): CameraMode[] => CAMERAS.filter((c) => c === 'Docking view' ? state.phase === 'docking' : c !== 'Cabin' || (crewed(state) && state.result?.ok !== false))
+const camera = () => cameras().includes(chosen) ? chosen : 'Onboard'
+const nextCamera = () => { const all = cameras(); chosen = all[(all.indexOf(camera()) + 1) % all.length] }
 const nextSpeed = () => { speeds.value = speeds.value === '8' ? '1' : String(Number(speeds.value) * 2) }
 
 function toMenu() {
@@ -338,9 +339,8 @@ function frame(now: number) {
     passed = kids.frame(dt)
     state = kids.ride.state
   }
-  camera = Math.min(camera, cameras() - 1) // from the docking view to Onboard when docking ends
   if (playing) {
-    const urgent = updateHud(state, CAMERAS[camera], Number(speeds.value), warp()) && !state.result
+    const urgent = updateHud(state, camera(), Number(speeds.value), warp()) && !state.result
     if (urgent && !wasUrgent) { sound.tone(880); sound.tone(1175, 0.12) }
     wasUrgent = urgent
   }
@@ -356,7 +356,7 @@ function frame(now: number) {
     b.ariaCurrent = now
   }
   if (looking) view.renderHangar(hangar, dt)
-  else view.render(state, dt, passed, kids.ride ? kids.camera : playing ? CAMERAS[camera] : 'Menu')
+  else view.render(state, dt, passed, kids.ride ? kids.camera : playing ? camera() : 'Menu')
 }
 
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch')
@@ -366,4 +366,4 @@ let last = performance.now()
 requestAnimationFrame(frame)
 
 if (import.meta.env.DEV)
-  Object.assign(window, { game: { view, hangar, kids, get state() { return state }, set auto(on: boolean) { setAuto(on) }, set camera(i: number) { camera = i }, skip: (until: (s: State) => boolean) => fly(state, until) } })
+  Object.assign(window, { game: { view, hangar, kids, get state() { return state }, set auto(on: boolean) { setAuto(on) }, set camera(i: number) { chosen = CAMERAS[i] }, skip: (until: (s: State) => boolean) => fly(state, until) } })

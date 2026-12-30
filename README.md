@@ -46,7 +46,7 @@ Every push to `main` runs the tests and publishes the game to Firebase Hosting (
 | `E` | Crew Dragon: escape from the rocket, until the stages separate |
 | `Space` | Engines on / off at any time, as often as you like. Near the end of the climb it separates the stages |
 | `F` | Game speed: 1x, 2x, 4x, 8x |
-| `C` | Camera: Chase, Steady chase, Ground, Steady ground, Onboard, and Docking view while Dragon docks. The steady ones never shake. Onboard looks up at the upper stage while the stages part. Docking view looks out of Dragon's nose: put the crosshair on the port's cross, and it turns green when you are level enough to dock. Also works after the flight ends |
+| `C` | Camera: Chase, Steady chase, Ground, Steady ground, Onboard, Cabin with a crew on board, and Docking view while Dragon docks. The steady ones never shake. Onboard looks up at the upper stage while the stages part. Cabin sits behind the astronauts in Crew Dragon, whose three screens show the flight as it happens. Docking view looks out of Dragon's nose: put the crosshair on the port's cross, and it turns green when you are level enough to dock. Also works after the flight ends |
 | Drag, `V` | Turn the Chase camera around the rocket, put it back |
 | Scroll, `+`, `-` | Zoom the Chase camera |
 | `P` | Pause |

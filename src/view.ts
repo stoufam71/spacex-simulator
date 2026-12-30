@@ -5,6 +5,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { Debris, Gas, Nozzles, Plasma, Plume, Satellites, Smoke, Wake } from './effects.ts'
+import { buildCabin } from './cabin.ts'
 import { brakeNozzles, buildStation, drift, escapeNozzles, turnStation } from './capsule.ts'
 import { ON_TOP } from './dragon.ts'
 import type { Hangar } from './hangar.ts'
@@ -21,7 +22,7 @@ import { VEHICLES, type VehicleId } from './vehicles.ts'
 
 const LOWEST = -1, HIGHEST = 1.45 // how far the chase camera can go below and above the rocket, radians
 const CLOSEST = 0.6 // of the framed length: how near the chase camera may come
-export const CAMERAS = ['Chase', 'Steady chase', 'Ground', 'Steady ground', 'Onboard', 'Docking view'] as const // the last one is only for docking
+export const CAMERAS = ['Chase', 'Steady chase', 'Ground', 'Steady ground', 'Onboard', 'Cabin', 'Docking view'] as const // Cabin is only for a crew, the last one only for docking
 export type CameraMode = (typeof CAMERAS)[number] | 'Menu' | 'Kids chase' | 'Steady kids chase'
 
 const clamp = THREE.MathUtils.clamp
@@ -36,6 +37,7 @@ const newScene = (s: State) => (pastOrbit(s) && s.phase !== 'touchdown') || s.ph
 const leaving = (s: State) => (s.phase === 'tli' ? clamp((s.vx - ORBIT_SPEED) / (MOON_SPEED - ORBIT_SPEED), 0, 1) : 0)
 const SUNLIGHT = new THREE.Color(0xfff0dc), MOONLIGHT = new THREE.Color(0xfffaf2)
 const AIR = [new THREE.Color(0xa9c8f0), new THREE.Color(0x5c5444)], MOONDUST = [new THREE.Color(0x05060a), new THREE.Color(0x8d8880)] // light from above and below
+const SEATED: Record<'eye' | 'look' | 'up', [number, number, number]> = { eye: [-0.62, 1.8, -0.8], look: [0.1, 1.5, 0.5], up: [-0.15, 0.7, -0.7] } // in the capsule's own axes
 const OVER = 6.4 // the camera looks this far below the middle of what it frames around Dragon, so the capsule is centred when nothing hangs above it
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -50,6 +52,9 @@ export class View {
   private composer: EffectComposer
   private pass = new RenderPass(this.scene, this.camera)
   private bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.07, 0.1, 1.3) // small and tight, so the flame doesn't wash over the hull
+  private cabin: ReturnType<typeof buildCabin> | null = null // built when first looked into
+  private inside = new THREE.PerspectiveCamera(40, 1, 0.05, 10)
+  private insidePass = new RenderPass(new THREE.Scene(), this.inside)
   private noise = noiseTexture()
   private wind = new THREE.Vector3()
   private sky = new Sky(this.noise)
@@ -112,6 +117,9 @@ export class View {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 })
     this.composer = new EffectComposer(this.renderer, target)
     this.composer.addPass(this.pass)
+    this.insidePass.clear = false // drawn over the view outside
+    this.insidePass.clearDepth = true
+    this.composer.addPass(this.insidePass)
     // One overbright pixel would light up the whole screen for a frame once the glow spreads it, so leave those out
     const bright = this.bloom.materialHighPassFilter
     bright.fragmentShader = bright.fragmentShader.replace(/(vec4 texel = [^;]+;)/, '$1\n float sum = texel.r + texel.g + texel.b;\n if (!(sum >= 0.0 && sum < 3000.0)) texel = vec4(0.0);')
@@ -132,6 +140,7 @@ export class View {
     hangar.update(dt)
     this.pass.scene = hangar.scene
     this.pass.camera = hangar.camera
+    this.insidePass.enabled = false
     this.bloom.enabled = false // no fire here, it would only smear the sun's reflection
     this.composer.render(dt)
     this.pass.scene = this.scene
@@ -315,9 +324,10 @@ export class View {
       if (s.depot) this.station!.position.set(s.depot.x, s.depot.y, 0)
       turnStation(this.station!, this.time)
       this.station!.getObjectByName('target')!.visible = mode === 'Docking view'
-      m.rocket.booster.getObjectByName('dragon')!.visible = mode !== 'Docking view' // the opening nose cap would block it
       m.site.group.position.x = s.x // the sea is everywhere
     }
+    const capsule = (s.id === 'falcon' ? m.rocket.upper : m.rocket.booster).getObjectByName('dragon')
+    if (capsule) capsule.visible = mode !== 'Docking view' && mode !== 'Cabin' // the camera is in it
     const heat = airAt(s) * speed(s) ** 3
 
     // Tower arms close as the booster comes down between them.
@@ -363,6 +373,8 @@ export class View {
     this.moonSky.mesh.visible = moon
     ;(moon ? this.moonSky : this.sky).update(this.camera, this.time, 3e6 * leaving(s) ** 2) // the Earth drops away during the Moon burn
     this.camera.updateMatrixWorld()
+    this.insidePass.enabled = mode === 'Cabin'
+    if (mode === 'Cabin') this.lookInside(s, capsule!, dt, THREE.MathUtils.smoothstep(heat, 1e7, 1.2e8))
     const sin = Math.sin(s.tilt), cos = Math.cos(s.tilt), sp = Math.max(speed(s), 1)
     const windX = (s.vy * sin - s.vx * cos) / sp, windY = (-s.vx * sin - s.vy * cos) / sp // where the air blows, in the rocket's own axes
     const { smoothstep } = THREE.MathUtils
@@ -377,6 +389,17 @@ export class View {
     this.debris.update(moving ? dt : 0)
     this.satellites.update(s, simDt, this.camera, dragon ? m.rocket.booster.getObjectByName('trunk') : undefined)
     this.composer.render(dt)
+  }
+
+  /** Puts the cabin's camera where the one outside is, seen from the capsule. */
+  private lookInside(s: State, capsule: THREE.Object3D, dt: number, fire: number) {
+    this.cabin ??= buildCabin(this.scene.environment)
+    this.insidePass.scene = this.cabin.scene
+    this.cabin.update(s, dt, this.time, fire)
+    capsule.matrixWorld.clone().invert().multiply(this.camera.matrixWorld).decompose(this.inside.position, this.inside.quaternion, this.inside.scale)
+    this.inside.aspect = this.camera.aspect
+    this.inside.fov = this.camera.fov
+    this.inside.updateProjectionMatrix()
   }
 
   /** Missions to orbit leave the booster at separation and go on with the ship or Dragon. */
@@ -497,6 +520,14 @@ export class View {
       this.camera.position.set(s.x + Math.sin(s.tilt) * nose, s.y + Math.cos(s.tilt) * nose, 0)
       this.camera.up.set(-Math.cos(s.tilt), Math.sin(s.tilt), 0)
       this.camera.lookAt(s.x + Math.sin(s.tilt) * 100, s.y + Math.cos(s.tilt) * 100, 0)
+    } else if (mode === 'Cabin') { // over the shoulder of the astronaut on the right, to see the crew, the screens and out of the windows
+      fov = tall ? 84 : 62
+      const capsule = (s.id === 'falcon' ? rocket.upper : rocket.booster).getObjectByName('dragon')!
+      capsule.updateWorldMatrix(true, false)
+      this.camera.position.set(...SEATED.eye).applyMatrix4(capsule.matrixWorld)
+      this.camera.up.set(...SEATED.up).transformDirection(capsule.matrixWorld)
+      this.camera.lookAt(new THREE.Vector3(...SEATED.look).applyMatrix4(capsule.matrixWorld))
+      if (tall) this.camera.rotateX(-Math.atan((1 - above) * Math.tan((fov * Math.PI) / 360))) // above the flight display
     } else if (mode === 'Onboard') {
       near = 0.3
       fov = 74

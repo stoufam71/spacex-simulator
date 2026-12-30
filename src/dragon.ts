@@ -28,7 +28,8 @@ const STRETCH = 3 // seconds the small parachutes need before the main ones can 
 export const shieldFirst = (s: State) => Math.atan2(-s.vx, -s.vy)
 
 /** The escape works from the pad until the stages part. Cargo Dragon has no escape engines. */
-export const canEscape = (s: State) => s.id === 'falcon' && (s.part === 'crew' || s.part === 'escape') && !s.upper && !s.result
+export const crewed = (s: State) => s.part === 'crew' || s.part === 'escape'
+export const canEscape = (s: State) => s.id === 'falcon' && crewed(s) && !s.upper && !s.result
 
 /** In orbit, a little way behind the space station and below it. */
 export function approach(s: State) {
