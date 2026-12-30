@@ -2,6 +2,7 @@
 import type { Sound } from './audio.ts'
 import { $ } from './hud.ts'
 import { Ride, RIDES, WORDS, type Lang, type RideName, type Word } from './kids.ts'
+import { inPlace } from './sim.ts'
 import type { CameraMode, View } from './view.ts'
 import { YoungRide } from './young.ts'
 
@@ -40,7 +41,6 @@ export class KidsScreen {
     this.sound = sound
     this.leave = leave
     try { this.best = JSON.parse(localStorage.getItem(BEST) ?? '{}') ?? {} } catch { /* storage is off: the stars last until the page closes */ }
-    for (const e of this.root.querySelectorAll<HTMLElement>('[data-icon]')) e.innerHTML = icon(e.dataset.icon!)
     if (location.hash.startsWith('#stars=')) { // from the old address, see redirect/
       try {
         const old = JSON.parse(decodeURIComponent(location.hash.slice(7)))
@@ -49,6 +49,7 @@ export class KidsScreen {
       } catch { /* a broken link, or storage is off */ }
       history.replaceState(null, '', location.pathname)
     }
+    for (const e of this.root.querySelectorAll<HTMLElement>('[data-icon]')) e.innerHTML = icon(e.dataset.icon!)
     $('kids-stars').innerHTML = STAR.repeat(3)
     $('kids-confetti').innerHTML = Array.from({ length: 36 }, (_, i) =>
       `<i style="left:${(i * 37) % 100}%;background:${['#ffc42e', '#e8590c', '#fff', '#2f7fc1'][i % 4]};animation-delay:${((i * 53) % 30) / 10}s"></i>`).join('')
@@ -209,14 +210,15 @@ export class KidsScreen {
       return 0
     }
     if (young) young.hand = Math.sign([...this.held.values()].reduce((a, b) => a + b, 0))
-    const was = ride.state, { upper, sats, chutes } = was
+    const was = ride.state, { upper, sats, chutes } = was, placed = inPlace(was)
     const passed = ride.tick(dt)
     const s = ride.state
     if (s !== was) { // the next part of the ride happens somewhere else
       this.view.reset(s)
       $('later').textContent = ''
       $('later').animate([{ opacity: 1 }, { opacity: 0 }], 900)
-    } else if (s.upper && !upper || s.sats < sats || s.chutes > chutes) this.sound.clunk()
+    } else if (s.sats < sats) this.sound.deploy(inPlace(s) > placed)
+    else if (s.upper && !upper || s.chutes > chutes) this.sound.clunk()
     if (ride.done) {
       this.rest = REST
       this.sound.success()

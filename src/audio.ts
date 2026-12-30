@@ -62,25 +62,54 @@ export class Sound {
     set(this.wind.filter.frequency, 350 + pressure / 60)
   }
 
-  private burst(frequency: number, seconds: number, volume: number) {
+  private burst(frequency: number, seconds: number, volume: number, delay = 0) {
     if (!this.context) return
     const c = this.context
+    const at = c.currentTime + delay
     const source = c.createBufferSource()
     source.buffer = this.noise
     const filter = c.createBiquadFilter()
     filter.type = 'lowpass'
-    filter.frequency.setValueAtTime(frequency, c.currentTime)
-    filter.frequency.exponentialRampToValueAtTime(50, c.currentTime + seconds)
+    filter.frequency.setValueAtTime(frequency, at)
+    filter.frequency.exponentialRampToValueAtTime(50, at + seconds)
     const gain = c.createGain()
-    gain.gain.setValueAtTime(volume, c.currentTime)
-    gain.gain.exponentialRampToValueAtTime(0.001, c.currentTime + seconds)
+    gain.gain.setValueAtTime(volume, at)
+    gain.gain.exponentialRampToValueAtTime(0.001, at + seconds)
     source.connect(filter).connect(gain).connect(this.master)
-    source.start(0, Math.random())
-    source.stop(c.currentTime + seconds)
+    source.start(at, Math.random())
+    source.stop(at + seconds)
   }
 
   explosion() { this.burst(2600, 3.6, 3) }
   clunk() { this.burst(600, 0.5, 1.4) }
+
+  /** A satellite leaves: the latch opens, it slides along its rails, and is let go. Two soft notes if it goes where it should. */
+  deploy(ok: boolean) {
+    this.burst(2400, 0.09, 1.1)
+    this.slide(0.08, 1.5)
+    this.burst(420, 0.4, 1.2, 1.55)
+    if (ok) { this.tone(659, 1.7, 0.6, 0.05); this.tone(988, 1.85, 0.9, 0.05) }
+  }
+
+  private slide(delay: number, seconds: number) {
+    if (!this.context) return
+    const c = this.context
+    const at = c.currentTime + delay
+    const source = c.createBufferSource()
+    source.buffer = this.noise
+    const filter = c.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.Q.value = 4
+    filter.frequency.setValueAtTime(380, at)
+    filter.frequency.exponentialRampToValueAtTime(1100, at + seconds)
+    const gain = c.createGain()
+    gain.gain.setValueAtTime(0, at)
+    gain.gain.linearRampToValueAtTime(0.9, at + seconds * 0.7)
+    gain.gain.linearRampToValueAtTime(0, at + seconds)
+    source.connect(filter).connect(gain).connect(this.master)
+    source.start(at, Math.random() * 0.4)
+    source.stop(at + seconds)
+  }
 
   tone(frequency: number, delay = 0, seconds = 0.12, volume = 0.09) {
     if (!this.context) return

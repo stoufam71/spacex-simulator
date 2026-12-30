@@ -4,7 +4,7 @@ import { fly, pilot, skipQuiet, startOf } from './guidance.ts'
 import { Hangar, MODELS } from './hangar.ts'
 import { $, forTouch, LEG_NAMES, phaseName, phasesOf, resetHud, showResult, updateHud } from './hud.ts'
 import { KidsScreen } from './kidsScreen.ts'
-import { airAt, DT, dynamicPressure, LEGS, onPad, step, timeWarp, type Input, type Leg, type Part, type State } from './sim.ts'
+import { airAt, DT, dynamicPressure, inPlace, LEGS, onPad, step, timeWarp, type Input, type Leg, type Part, type State } from './sim.ts'
 import type { VehicleId } from './vehicles.ts'
 import { CAMERAS, View } from './view.ts'
 
@@ -307,7 +307,7 @@ function frame(now: number) {
   const warp = () => auto && !short && state.phase !== 'climb' ? 1 : timeWarp(state, short) // autopilot keeps to the chosen speed, but the climb takes six minutes
   if (playing && !paused.open && !state.result) {
     const separated = state.upper !== null
-    const { sats, phase, id, trunk, chutes, broken } = state
+    const { sats, phase, id, trunk, chutes, broken } = state, placed = inPlace(state)
     // Faster means more ordinary frames, not longer ones, so flight and autopilot behave the same at any speed.
     for (let n = 0; n < Number(speeds.value) && !state.result; n++) {
       const time = Math.min(dt, 0.05) * warp() // a long stall slows the game instead of skipping it
@@ -320,7 +320,8 @@ function frame(now: number) {
       }
       passed += time
     }
-    if (state.upper && !separated || state.id !== id || state.sats < sats && phase === 'deploy' || state.trunk !== trunk || state.chutes > chutes) sound.clunk()
+    if (state.sats < sats && phase === 'deploy') sound.deploy(inPlace(state) > placed)
+    else if (state.upper && !separated || state.id !== id || state.trunk !== trunk || state.chutes > chutes) sound.clunk()
     if (state.broken && !broken) sound.explosion()
     if (state.id !== id) resetHud(state)
     if (state.phase !== phase && (state.phase !== 'descent' || phase === 'deorbit') && later(state)) cutTo(later(state)!)
