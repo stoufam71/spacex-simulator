@@ -41,6 +41,14 @@ export class KidsScreen {
     this.leave = leave
     try { this.best = JSON.parse(localStorage.getItem(BEST) ?? '{}') ?? {} } catch { /* storage is off: the stars last until the page closes */ }
     for (const e of this.root.querySelectorAll<HTMLElement>('[data-icon]')) e.innerHTML = icon(e.dataset.icon!)
+    if (location.hash.startsWith('#stars=')) { // from the old address, see redirect/
+      try {
+        const old = JSON.parse(decodeURIComponent(location.hash.slice(7)))
+        for (const name of Object.keys(RIDES) as RideName[]) if ([1, 2, 3].includes(old[name])) this.best[name] = Math.max(this.best[name] ?? 0, old[name])
+        localStorage.setItem(BEST, JSON.stringify(this.best))
+      } catch { /* a broken link, or storage is off */ }
+      history.replaceState(null, '', location.pathname)
+    }
     $('kids-stars').innerHTML = STAR.repeat(3)
     $('kids-confetti').innerHTML = Array.from({ length: 36 }, (_, i) =>
       `<i style="left:${(i * 37) % 100}%;background:${['#ffc42e', '#e8590c', '#fff', '#2f7fc1'][i % 4]};animation-delay:${((i * 53) % 30) / 10}s"></i>`).join('')

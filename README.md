@@ -2,7 +2,7 @@
 
 A 3D rocket game for the browser. Launch a Falcon 9 (Block 5) or a Super Heavy + Starship (V3), separate the stages, turn the booster around and bring it home: on its legs for Falcon 9, or into the tower's arms for Super Heavy.
 
-**[Play it in your browser](https://spacex-simulator-game.web.app/)**
+**[Play it in your browser](https://spacexsimulator.web.app/)**
 
 ![A Falcon 9 booster turning around just after stage separation](docs/separation.jpg)
 
@@ -35,7 +35,7 @@ Then open the address it prints, usually http://localhost:5173/.
 
 `dist/` is a static site, so any web host can serve it. It expects to be at the root of a domain. For a subfolder, build with `npm run build -- --base=./`.
 
-Every push to `main` runs the tests and publishes the game to Firebase Hosting (`.github/workflows/publish.yml`). To publish by hand, run `npm run build`, then `firebase deploy`. The old GitHub Pages address forwards to the game (`redirect/`).
+Every push to `main` runs the tests and publishes the game to Firebase Hosting (`.github/workflows/publish.yml`). To publish by hand, run `npm run build`, then `firebase deploy`. The old addresses, GitHub Pages and `spacex-simulator-game.web.app`, forward to the game (`redirect/`).
 
 ## Controls
 
