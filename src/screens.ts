@@ -1,6 +1,7 @@
 // What Crew Dragon's three touchscreens show: pointing, the flight plan with a map, and the systems. Drawn after photos of the real ones, with the flight's own numbers.
 import { guide } from './guidance.ts'
 import { $, phaseName, phasesOf } from './hud.ts'
+import { closing, fromDepot, portOf } from './moon.ts'
 import { EARTH, gravity, type State } from './sim.ts'
 import { deg, VEHICLES } from './vehicles.ts'
 
@@ -8,7 +9,7 @@ export const W = 512, H = 340 // one screen, in its own units
 export const SHARP = 1.75 // pixels in each
 const INK = '#ffffff', DIM = '#a3b3dc', GREEN = '#a6f05a', BLUE = '#62b8ff', AMBER = '#ffb347', RED = '#ff5a4a', LINE = 'rgba(200, 215, 255, .32)', DARK = 'rgba(8, 12, 42, .72)'
 const X = 206, Y = 146 // the middle of the pointing ring
-const BAR = 296 // where the bar at the bottom starts
+export const BAR = 296 // where the bar at the bottom starts
 const MAP = { x: 246, y: 46, w: 258, h: 212 }
 
 // Rough coasts, in degrees east and north
@@ -207,7 +208,8 @@ let base: HTMLCanvasElement | null = null
 let before = { t: 0, vx: 0, vy: 0 }
 let load = 1 // g the crew feels
 
-export function drawScreens(c: Pen, s: State) {
+/** With `live`, the middle screen is left see-through over the bar, for the docking camera's picture. */
+export function drawScreens(c: Pen, s: State, live = false) {
   const read = (id: string) => $(id).textContent ?? ''
   const step = s.t - before.t
   if (step > 0 && step < 3) {
@@ -286,7 +288,51 @@ export function drawScreens(c: Pen, s: State) {
   say(c, alert || 'None', alert ? 456 : 408, alert ? 115 : 107, 13, INK, alert ? 'center' : 'left', 92)
   say(c, s.phaseTime < 100 ? `${Math.floor(s.phaseTime)}s` : `${Math.floor(s.phaseTime / 60)}:${String(Math.floor(s.phaseTime % 60)).padStart(2, '0')}`, 456, 242, 24, INK, 'center')
 
-  // Middle: the numbers, the flight plan and the map
+  if (live) dockingCamera(c, s, read)
+  else flightPlan(c, s, read)
+
+  // Right: engines, tanks and hull, and the height
+  c.save()
+  c.translate(W * 2, 0)
+  say(c, 'Vehicle systems', 46, 23, 17, INK, 'left', 130)
+  say(c, read('clock'), 262, 23, 17, INK, 'center', 150)
+  const bars: [string, string, number, string][] = [
+    ['THRUST', read('throttle'), s.result ? 0 : s.power, INK],
+    ['PROPELLANT', read('fuel'), s.prop / VEHICLES[s.id].prop, GREEN],
+    ['HULL STRESS', `${Math.round(Math.min(1, s.stress) * 100)}%`, s.stress, s.stress > 0.7 ? RED : AMBER],
+  ]
+  bars.forEach(([name, value, share, color], k) => {
+    const y = 64 + k * 48
+    say(c, name, 46, y, 12, DIM)
+    say(c, value, 236, y + 1, 21, INK, 'right', 100)
+    box(c, 46, y + 9, 190, 8, DARK)
+    if (share > 0.005) box(c, 46, y + 9, 190 * Math.min(1, share), 8, color)
+  })
+  ;([['TRUNK', s.trunk || s.id !== 'dragon'], ['NOSE OPEN', s.door > 0.5], ['CHUTES', s.chutes > 0]] as const).forEach(([name, on], k) => {
+    const y = 198 + k * 31
+    box(c, 46, y, 190, 25, on ? 'rgba(166, 240, 90, .16)' : DARK, on ? GREEN : LINE)
+    say(c, name, 56, y + 17, 13, on ? INK : DIM)
+    say(c, on ? 'YES' : 'NO', 226, y + 17, 13, on ? GREEN : DIM, 'right')
+  })
+  const { r, orbit } = GLOBE
+  const along = s.id !== 'dragon' || s.escaped ? Math.min(0, s.x / 1.235e6 - 1) : s.phase === 'docking' || s.phase === 'retro' ? 0 : 1 - Math.min(1, Math.max(0, VEHICLES.dragon.target.x - s.x) / 4.24e5)
+  const way = along * 13 * deg, high = orbit * Math.sqrt(Math.max(0, Math.min(1, s.y / 420_000))) // drawn taller near the ground, to see the start and the landing
+  const spot = (h: number) => [GLOBE.x + Math.sin(way) * (r + h), GLOBE.y - Math.cos(way) * (r + h)]
+  c.strokeStyle = 'rgba(255, 255, 255, .55)'
+  c.lineWidth = 1.2
+  c.setLineDash([4, 4])
+  line(c, ...spot(0), ...spot(high))
+  c.setLineDash([])
+  const [mx, my] = spot(high)
+  disc(c, mx, my, 9, 'rgba(255, 255, 255, .35)')
+  disc(c, mx, my, 5, INK)
+  say(c, 'STATION 420 km', MAP.x + 8, 62, 11, DIM)
+  say(c, `${read('altitude')} ${read('altitude-unit')}`, GLOBE.x, 276, 20, INK, 'center')
+  c.restore()
+}
+
+/** Middle: the numbers, the flight plan and the map. */
+function flightPlan(c: Pen, s: State, read: (id: string) => string) {
   c.save()
   c.translate(W, 0)
   say(c, phaseName(s), 46, 23, 17, INK, 'left', 130)
@@ -345,43 +391,38 @@ export function drawScreens(c: Pen, s: State) {
   disc(c, px, py, 5, INK)
   c.restore()
   c.restore()
+}
 
-  // Right: engines, tanks and hull, and the height
+/** Middle, while docking: the crosshair and the numbers over what the camera in the nose sees. */
+function dockingCamera(c: Pen, s: State, read: (id: string) => string) {
+  const { gap, off } = fromDepot(s), port = portOf(s), toward = closing(s).toward
+  const level = s.docked > 0 || Math.abs(off) <= port.wide
+  const x = W / 2, y = BAR / 2
   c.save()
-  c.translate(W * 2, 0)
-  say(c, 'Vehicle systems', 46, 23, 17, INK, 'left', 130)
-  say(c, read('clock'), 262, 23, 17, INK, 'center', 150)
-  const bars: [string, string, number, string][] = [
-    ['THRUST', read('throttle'), s.result ? 0 : s.power, INK],
-    ['PROPELLANT', read('fuel'), s.prop / VEHICLES[s.id].prop, GREEN],
-    ['HULL STRESS', `${Math.round(Math.min(1, s.stress) * 100)}%`, s.stress, s.stress > 0.7 ? RED : AMBER],
+  c.translate(W, 0)
+  c.clearRect(0, 0, W, BAR)
+  c.strokeStyle = level ? GREEN : INK
+  c.lineWidth = 2
+  for (const k of [-1, 1]) {
+    line(c, x + k * 14, y, x + k * 110, y)
+    line(c, x, y + k * 14, x, y + k * 110)
+    for (const d of [40, 70, 100]) { line(c, x + k * d, y - 5, x + k * d, y + 5); line(c, x - 5, y + k * d, x + 5, y + k * d) }
+  }
+  ring(c, x, y, 70)
+  box(c, 10, 10, 150, 26, DARK)
+  disc(c, 24, 23, 5, RED)
+  say(c, 'DOCKING CAMERA', 36, 28, 14, INK, 'left', 118)
+  box(c, W - 150, 10, 140, 26, DARK)
+  say(c, read('clock'), W - 80, 29, 16, INK, 'center', 130)
+  const facts: [string, string, boolean][] = [
+    ['RANGE', s.docked > 0 ? 'Docked' : `${Math.max(0, gap).toFixed(gap < 10 ? 1 : 0)} m`, s.docked > 0],
+    [read('sink-label').toUpperCase(), `${read('sink')} m/s`, s.docked > 0 || (gap < 40 && toward <= port.speed)],
+    ['HEIGHT', level ? 'Level' : `${Math.abs(off).toFixed(0)} m ${off < 0 ? 'low' : 'high'}`, level],
   ]
-  bars.forEach(([name, value, share, color], k) => {
-    const y = 64 + k * 48
-    say(c, name, 46, y, 12, DIM)
-    say(c, value, 236, y + 1, 21, INK, 'right', 100)
-    box(c, 46, y + 9, 190, 8, DARK)
-    if (share > 0.005) box(c, 46, y + 9, 190 * Math.min(1, share), 8, color)
+  facts.forEach(([name, value, good], k) => {
+    box(c, 10 + k * 166, BAR - 56, 160, 48, 'rgba(8, 12, 42, .9)') // the bright Earth is behind them
+    say(c, name, 20 + k * 166, BAR - 40, 12, DIM)
+    say(c, value, 20 + k * 166, BAR - 16, 25, good ? GREEN : INK, 'left', 142)
   })
-  ;([['TRUNK', s.trunk || s.id !== 'dragon'], ['NOSE OPEN', s.door > 0.5], ['CHUTES', s.chutes > 0]] as const).forEach(([name, on], k) => {
-    const y = 198 + k * 31
-    box(c, 46, y, 190, 25, on ? 'rgba(166, 240, 90, .16)' : DARK, on ? GREEN : LINE)
-    say(c, name, 56, y + 17, 13, on ? INK : DIM)
-    say(c, on ? 'YES' : 'NO', 226, y + 17, 13, on ? GREEN : DIM, 'right')
-  })
-  const { r, orbit } = GLOBE
-  const along = s.id !== 'dragon' || s.escaped ? Math.min(0, s.x / 1.235e6 - 1) : s.phase === 'docking' || s.phase === 'retro' ? 0 : 1 - Math.min(1, Math.max(0, VEHICLES.dragon.target.x - s.x) / 4.24e5)
-  const way = along * 13 * deg, high = orbit * Math.sqrt(Math.max(0, Math.min(1, s.y / 420_000))) // drawn taller near the ground, to see the start and the landing
-  const spot = (h: number) => [GLOBE.x + Math.sin(way) * (r + h), GLOBE.y - Math.cos(way) * (r + h)]
-  c.strokeStyle = 'rgba(255, 255, 255, .55)'
-  c.lineWidth = 1.2
-  c.setLineDash([4, 4])
-  line(c, ...spot(0), ...spot(high))
-  c.setLineDash([])
-  const [mx, my] = spot(high)
-  disc(c, mx, my, 9, 'rgba(255, 255, 255, .35)')
-  disc(c, mx, my, 5, INK)
-  say(c, 'STATION 420 km', MAP.x + 8, 62, 11, DIM)
-  say(c, `${read('altitude')} ${read('altitude-unit')}`, GLOBE.x, 276, 20, INK, 'center')
   c.restore()
 }

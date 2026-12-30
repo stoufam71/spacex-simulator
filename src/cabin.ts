@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { both, buildAstronaut, limb, paint, put, slab, v, visor } from './crew.ts'
 import { tube } from './rockets.ts'
-import { drawScreens, H, SHARP, W } from './screens.ts'
+import { BAR, drawScreens, H, SHARP, W } from './screens.ts'
 import { airAt, type State } from './sim.ts'
 import { deg } from './vehicles.ts'
 
@@ -59,13 +59,18 @@ export function buildCabin(reflections: THREE.Texture | null) {
   // Walls, floor, and the hatch to the station overhead
   put(scene, [new THREE.CylinderGeometry(NARROW, WIDE, TOP - FLOOR, 96, 1, true).translate(0, (TOP + FLOOR) / 2, 0)], new THREE.MeshStandardMaterial({ map: wallPaint(), alphaTest: 0.5, roughness: 0.75, side: THREE.BackSide }))
   const slope = Math.atan((WIDE - NARROW) / (TOP - FLOOR)), out = radius(WINDOW_UP)
-  const frame = (r: number, tube: number) => WINDOWS.map((a) => {
+  const frame = (a: number, r: number, tube: number) => {
     const ring = new THREE.TorusGeometry(r, tube, 10, 64), at = ring.getAttribute('position')
     for (let i = 0; i < at.count; i++) at.setZ(i, at.getZ(i) - at.getX(i) ** 2 / (2 * out)) // follows the curve of the wall
     return ring.rotateX(-slope).translate(0, WINDOW_UP, out - 0.004).rotateY(a * deg)
+  }
+  const frames = WINDOWS.map((a) => {
+    const both = new THREE.Group()
+    put(both, [frame(a, PANE + 0.006, 0.016)], shell)
+    put(both, [frame(a, PANE + 0.072, 0.012)], white)
+    scene.add(both)
+    return both
   })
-  put(scene, frame(PANE + 0.006, 0.016), shell)
-  put(scene, frame(PANE + 0.072, 0.012), white)
   put(scene, [new THREE.CircleGeometry(WIDE, 48).rotateX(-Math.PI / 2).translate(0, FLOOR, 0)], grey)
   put(scene, [new THREE.CircleGeometry(NARROW, 48).rotateX(Math.PI / 2).translate(0, TOP, 0)], white)
   put(scene, [new THREE.TorusGeometry(0.5, 0.05, 10, 48).rotateX(Math.PI / 2).translate(0, TOP - 0.02, 0), tube(0.42, 0.06).translate(0, TOP - 0.03, 0)], trim)
@@ -99,8 +104,14 @@ export function buildCabin(reflections: THREE.Texture | null) {
   panel.scale.setScalar(1.2)
   crew.add(panel)
   const lit = new THREE.MeshBasicMaterial({ map })
+  const live = { value: null as THREE.Texture | null } // the docking camera, on the middle screen where the picture above is see-through
   lit.onBeforeCompile = (shader) => { // converts the colours here: as an sRGB texture, every redraw takes the graphics card six times longer and the picture stutters
-    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor = sRGBTransferEOTF(diffuseColor);')
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      diffuseColor = sRGBTransferEOTF(diffuseColor);
+      vec2 at = vec2(vMapUv.x * 3.0 - 1.0, 1.0 - (1.0 - vMapUv.y) * ${(H / BAR).toFixed(4)});
+      diffuseColor.rgb = mix(min(texture2D(live, at).rgb, 1.0), diffuseColor.rgb, diffuseColor.a);`)
+      .replace('void main() {', 'uniform sampler2D live;\nvoid main() {')
+    shader.uniforms.live = live
   }
   for (const k of [-1, 0, 1]) {
     const screen = new THREE.Group()
@@ -154,8 +165,14 @@ export function buildCabin(reflections: THREE.Texture | null) {
       show(true)
       maker.dispose()
     },
-    /** `fire` is the glow of re-entry outside the windows, 0 to 1. */
-    update(s: State, dt: number, time: number, fire: number) {
+    /** Seen from outside, the wall on that side doesn't show, so its windows shouldn't either. `null` shows them all. */
+    cutAway(eye: THREE.Vector3 | null) {
+      frames.forEach((f, i) => (f.visible = !eye || eye.x * Math.sin(WINDOWS[i] * deg) + eye.z * Math.cos(WINDOWS[i] * deg) < out))
+    },
+    /** `fire` is the glow of re-entry outside the windows, 0 to 1. `film` is what the docking camera sees. */
+    update(s: State, dt: number, time: number, fire: number, film: THREE.Texture | null = null) {
+      if (live.value !== film) drawn = -1 // the crosshair comes and goes with the picture
+      live.value = film
       heads.forEach((head, i) => head.rotation.set(0.05 + 0.04 * Math.sin(time * 0.5 + i * 2), 0.22 * Math.sin(time * 0.31 + i * 1.7) * Math.sin(time * 0.13 + i), 0))
       drift += ((s.power < 0.05 && airAt(s) < 1e-6 && !s.result ? 1 : 0) - drift) * (1 - Math.exp(-dt * 0.8))
       arms.forEach((arm, i) => (arm.rotation.x = -drift * (0.32 + 0.08 * Math.sin(time * 0.6 + i * 1.9))))
@@ -165,7 +182,7 @@ export function buildCabin(reflections: THREE.Texture | null) {
       }
       if (Math.abs(time - drawn) < 0.1) return
       drawn = time
-      drawScreens(c, s)
+      drawScreens(c, s, film !== null)
       map.needsUpdate = true
     },
   }

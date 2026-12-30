@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { BAR, W } from './screens.ts'
 import { Debris, Gas, Nozzles, Plasma, Plume, Satellites, Smoke, Wake } from './effects.ts'
 import { buildCabin } from './cabin.ts'
 import { brakeNozzles, buildStation, drift, escapeNozzles, turnStation } from './capsule.ts'
@@ -47,6 +48,13 @@ function insideView(across: number, up: number) {
     roll: 0.362 * (1 - front),
   }
 }
+/** Puts a camera in Dragon's nose, looking ahead. */
+function lookAhead(camera: THREE.Camera, s: State) {
+  const nose = 1.1 // metres ahead of the middle: inside the capsule
+  camera.position.set(s.x + Math.sin(s.tilt) * nose, s.y + Math.cos(s.tilt) * nose, 0)
+  camera.up.set(-Math.cos(s.tilt), Math.sin(s.tilt), 0)
+  camera.lookAt(s.x + Math.sin(s.tilt) * 100, s.y + Math.cos(s.tilt) * 100, 0)
+}
 const OVER = 6.4 // the camera looks this far below the middle of what it frames around Dragon, so the capsule is centred when nothing hangs above it
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -63,6 +71,9 @@ export class View {
   private bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.07, 0.1, 1.3) // small and tight, so the flame doesn't wash over the hull
   private cabin: ReturnType<typeof buildCabin> | null = null // built when first looked into
   private inside = new THREE.PerspectiveCamera(40, 1, 0.05, 10)
+  private nose = new THREE.PerspectiveCamera(50, W / BAR, 1.1, 120_000) // the docking camera, for the screen in the cabin
+  private film = new THREE.WebGLRenderTarget(640, Math.round((640 * BAR) / W), { type: THREE.HalfFloatType, samples: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
+  private filmed = false // in the last frame. Every other one is enough
   private insidePass = new RenderPass(new THREE.Scene(), this.inside)
   private noise = noiseTexture()
   private wind = new THREE.Vector3()
@@ -333,7 +344,7 @@ export class View {
       this.station!.visible = s.depot !== null
       if (s.depot) this.station!.position.set(s.depot.x, s.depot.y, 0)
       turnStation(this.station!, this.time)
-      this.station!.getObjectByName('target')!.visible = mode === 'Docking view'
+      this.station!.getObjectByName('target')!.visible = mode === 'Docking view' || mode === 'Cabin'
       m.site.group.position.x = s.x // the sea is everywhere
     }
     const capsule = (s.id === 'falcon' ? m.rocket.upper : m.rocket.booster).getObjectByName('dragon')
@@ -381,6 +392,7 @@ export class View {
     this.sky.mesh.visible = !moon
     if (!moon) this.sky.show(s.id === 'falcon' || s.id === 'upper' || s.id === 'dragon' ? 'cape' : 'texas')
     this.moonSky.mesh.visible = moon
+    if (mode === 'Cabin' && s.phase === 'docking' && !(this.filmed = !this.filmed)) this.filmDocking(s)
     ;(moon ? this.moonSky : this.sky).update(this.camera, this.time, 3e6 * leaving(s) ** 2) // the Earth drops away during the Moon burn
     this.camera.updateMatrixWorld()
     this.insidePass.enabled = mode === 'Cabin'
@@ -413,10 +425,21 @@ export class View {
     return cabin
   }
 
+  /** Films what the docking camera sees. */
+  private filmDocking(s: State) {
+    lookAhead(this.nose, s)
+    this.sky.update(this.nose, this.time)
+    this.renderer.shadowMap.autoUpdate = false // the ones of the last frame will do
+    this.renderer.setRenderTarget(this.film)
+    this.renderer.render(this.scene, this.nose)
+    this.renderer.setRenderTarget(null)
+    this.renderer.shadowMap.autoUpdate = true
+  }
+
   /** Puts the cabin's camera where the one outside is, seen from the capsule. */
   private lookInside(s: State, capsule: THREE.Object3D, dt: number, fire: number) {
     const cabin = this.readyCabin(s)
-    cabin.update(s, dt, this.time, fire)
+    cabin.update(s, dt, this.time, fire, s.phase === 'docking' ? this.film.texture : null)
     capsule.matrixWorld.clone().invert().multiply(this.camera.matrixWorld).decompose(this.inside.position, this.inside.quaternion, this.inside.scale)
     this.inside.aspect = this.camera.aspect
     this.inside.fov = this.camera.fov
@@ -552,10 +575,7 @@ export class View {
     if (mode === 'Docking view') { // out of the nose. Set back from the docking ring, so the port stays in sight on contact
       near = 1.1
       fov = tall ? 60 : 50
-      const nose = 1.1 // metres ahead of the middle: inside the capsule
-      this.camera.position.set(s.x + Math.sin(s.tilt) * nose, s.y + Math.cos(s.tilt) * nose, 0)
-      this.camera.up.set(-Math.cos(s.tilt), Math.sin(s.tilt), 0)
-      this.camera.lookAt(s.x + Math.sin(s.tilt) * 100, s.y + Math.cos(s.tilt) * 100, 0)
+      lookAhead(this.camera, s)
     } else if (mode === 'Cabin') { // over the shoulder of the astronaut on the right, to see the crew, the screens and out of the windows
       fov = tall ? 84 : 62
       const capsule = (s.id === 'falcon' ? rocket.upper : rocket.booster).getObjectByName('dragon')!

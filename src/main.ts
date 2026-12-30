@@ -9,7 +9,7 @@ import type { VehicleId } from './vehicles.ts'
 import { CAMERAS, View, type CameraMode } from './view.ts'
 
 const view = new View($<HTMLCanvasElement>('view'))
-const hangar = new Hangar($<HTMLCanvasElement>('view'), $('hangar'), view.reflections)
+const hangar = new Hangar($<HTMLCanvasElement>('view'), $('hangar'), view.reflections, (s) => view.readyCabin(s))
 const sound = new Sound()
 const kids = new KidsScreen(view, sound, toMenu)
 const setup = $<HTMLFormElement>('setup')
