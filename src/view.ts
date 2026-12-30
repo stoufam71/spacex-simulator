@@ -545,6 +545,11 @@ export class View {
           if (dragon && tall) { // too narrow for a side view of the station: from behind Dragon, and more from the side as it closes in
             want.set(-167 - 0.72 * apart, 12, Math.max(20, 86 - 0.54 * apart)).multiplyScalar(Math.max(1, 0.46 / this.camera.aspect))
             target.x = s.depot.x + 11
+          } else if (dragon && !kids && innerHeight <= 500) { // a phone on its side: also from behind, with the station between the readouts, 228 pixels wide on each side
+            want.set(-98 - 0.39 * apart, 2, Math.max(5, 80 - 0.78 * apart)).multiplyScalar(Math.max(1, (0.9 * innerHeight) / Math.max(1, innerWidth - 456)))
+            target.x = s.depot.x + 2
+            target.y -= 1.6
+            target.addScaledVector(new THREE.Vector3(0.63, 0, 0.77), 28 * Math.min(1, s.docked / 6)) // once docked, moves left to make room for the score
           } else if (dragon) {
             want.setLength(Math.max(length * far, (apart + wheel + 40) / (0.728 * this.camera.aspect)) * (kids ? 1.35 : 1))
             if (kids) target.add(new THREE.Vector3(0.09 * this.camera.aspect, -0.12, 0).multiplyScalar(want.length())) // clear of the big button
