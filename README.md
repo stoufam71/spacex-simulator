@@ -146,6 +146,7 @@ Built with TypeScript, [Three.js](https://threejs.org) and Vite. The rockets, la
 | `lander.ts`, `moonScene.ts` | Moon lander and the struts that hold the tanker, the Moon's ground and sky |
 | `dragon.ts` | Dragon from docking to splashdown, and the escape: flight, hints and scoring |
 | `capsule.ts` | Dragon, parachutes, upper stage and space station models |
+| `cabin.ts`, `crew.ts`, `screens.ts` | Inside Crew Dragon: the cabin, the astronauts, and what the three screens show |
 | `sky.ts`, `effects.ts`, `audio.ts` | Sky and Earth, flames and smoke, sound |
 
 `sim.ts` and `guidance.ts` do not depend on the graphics, so the tests in `test/` fly whole missions without a browser. To change how a rocket flies, edit `vehicles.ts` and run `npm test`.

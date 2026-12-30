@@ -2,18 +2,16 @@
 // It is a scene of its own, drawn over the view outside, with holes for the windows. Axes as in capsule.ts: +y to the nose, the hatch at +z.
 import * as THREE from 'three'
 import { both, buildAstronaut, limb, paint, put, slab, v, visor } from './crew.ts'
-import { guide } from './guidance.ts'
-import { $ } from './hud.ts'
 import { tube } from './rockets.ts'
+import { drawScreens, H, SHARP, W } from './screens.ts'
 import { airAt, type State } from './sim.ts'
-import { deg, VEHICLES } from './vehicles.ts'
+import { deg } from './vehicles.ts'
 
 const FLOOR = 0.3, TOP = 3.2, WIDE = 1.74, NARROW = 1.08 // the wall is a cone
 const WINDOWS = [-27, 27], WINDOW_UP = 1.72 // degrees from the hatch. Lower than on the outside, so the screens don't cover them
 const PANE = 0.215 // the windows are round on the inside
 const SEATS = [-0.93, -0.31, 0.31, 0.93]
 const RECLINE = 45 * deg
-const W = 512, H = 340 // one screen, in pixels
 const radius = (y: number) => WIDE + ((NARROW - WIDE) * (y - FLOOR)) / (TOP - FLOOR)
 
 /** The wall's paint, unrolled, and see-through where the windows are. */
@@ -90,19 +88,20 @@ export function buildCabin(reflections: THREE.Texture | null) {
 
   // Three screens in one black console, the outer ones turned in. Under them two rows of buttons behind clear covers, and the escape handle
   const canvas = document.createElement('canvas')
-  canvas.width = W * 3
-  canvas.height = H
+  canvas.width = W * 3 * SHARP
+  canvas.height = H * SHARP
   const c = canvas.getContext('2d')!
   const map = new THREE.CanvasTexture(canvas)
-  map.colorSpace = THREE.SRGBColorSpace
-  map.generateMipmaps = false
-  map.minFilter = THREE.LinearFilter
+  map.anisotropy = 8 // the screens are small and seen at an angle
   const panel = new THREE.Group()
   panel.position.set(0, 0.76, 0.9)
   panel.rotation.x = 0.1
   panel.scale.setScalar(1.2)
   crew.add(panel)
   const lit = new THREE.MeshBasicMaterial({ map })
+  lit.onBeforeCompile = (shader) => { // converts the colours here: as an sRGB texture, every redraw takes the graphics card six times longer and the picture stutters
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor = sRGBTransferEOTF(diffuseColor);')
+  }
   for (const k of [-1, 0, 1]) {
     const screen = new THREE.Group()
     screen.position.set(k * 0.425, 0, k ? -0.035 : 0)
@@ -197,121 +196,4 @@ function labels() {
   map.colorSpace = THREE.SRGBColorSpace
   map.anisotropy = 8
   return map
-}
-
-const DIM = '#a9b6ea', INK = '#ffffff', GREEN = '#6ff0b0', AMBER = '#ffb347', LINE = 'rgba(190, 205, 255, .35)'
-
-/** The same numbers as the flight display, drawn like Dragon's own screens: thin white lines on deep blue. */
-function drawScreens(c: CanvasRenderingContext2D, s: State) {
-  const read = (id: string) => $(id).textContent ?? ''
-  const say = (text: string, x: number, y: number, size: number, color = INK, align: CanvasTextAlign = 'left', most = 470) => {
-    c.font = `${size > 40 ? 300 : 500} ${size}px "DIN Alternate", Bahnschrift, "Roboto Condensed", "Segoe UI", sans-serif`
-    c.textAlign = align
-    c.fillStyle = color
-    c.fillText(text, x, y, most)
-  }
-  const line = (...points: number[]) => { c.beginPath(); for (let i = 0; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]); c.stroke() }
-  const ring = (x: number, y: number, r: number, from = 0, to = 7) => { c.beginPath(); c.arc(x, y, r, from, to); c.stroke() }
-  c.textBaseline = 'alphabetic'
-  for (let i = 0; i < 3; i++) {
-    c.save()
-    c.translate(W * i, 0)
-    c.beginPath(); c.rect(0, 0, W, H); c.clip()
-    const sky = c.createRadialGradient(W * 0.6, H * 0.35, 20, W / 2, H / 2, 380)
-    sky.addColorStop(0, '#2c3ba6')
-    sky.addColorStop(0.55, '#141c68')
-    sky.addColorStop(1, '#070a34')
-    c.fillStyle = sky
-    c.fillRect(0, 0, W, H)
-    // The bar at the bottom, with a symbol for every page
-    c.strokeStyle = LINE
-    c.lineWidth = 1.5
-    line(0, H - 34, W * 0.3, H - 34, W * 0.33, H - 40, W * 0.67, H - 40, W * 0.7, H - 34, W, H - 34)
-    for (let k = 0; k < 5; k++) { c.strokeStyle = k === i ? INK : LINE; ring(W / 2 + (k - 2) * 34, H - 19, 8); if (k === i) line(W / 2 + (k - 2) * 34 - 10, H - 4, W / 2 + (k - 2) * 34 + 10, H - 4) }
-    c.restore()
-  }
-
-  // Left: which way the capsule points, and which way it should
-  say('ATTITUDE', 20, 34, 20, DIM)
-  say(read('tilt'), 20, 80, 44)
-  say('TILT', 20, 104, 18, DIM)
-  c.save()
-  c.translate(W / 2 + 40, 152)
-  c.save()
-  c.beginPath(); c.arc(0, 0, 100, 0, 7); c.clip()
-  c.rotate(-s.tilt)
-  c.fillStyle = 'rgba(120, 170, 255, .38)'; c.fillRect(-110, -110, 220, 110)
-  c.fillStyle = 'rgba(4, 6, 30, .6)'; c.fillRect(-110, 0, 220, 110)
-  c.strokeStyle = INK
-  c.lineWidth = 2
-  line(-110, 0, 110, 0)
-  c.lineWidth = 1.5
-  for (const y of [-66, -33, 33, 66]) line(-24, y, 24, y)
-  c.restore()
-  c.strokeStyle = LINE
-  c.lineWidth = 2
-  ring(0, 0, 101)
-  ring(0, 0, 128, -2.7, -0.44)
-  for (let a = 0; a < 360; a += 10) { c.save(); c.rotate(a * deg); line(0, -106, 0, a % 30 ? -112 : -120); c.restore() }
-  c.save()
-  c.rotate(guide(s).tilt - s.tilt)
-  c.fillStyle = GREEN
-  c.beginPath(); c.moveTo(0, -98); c.lineTo(-10, -78); c.lineTo(10, -78); c.fill()
-  c.restore()
-  c.strokeStyle = AMBER
-  c.lineWidth = 4
-  line(-50, 0, -18, 0, 0, 14, 18, 0, 50, 0)
-  c.restore()
-
-  // Middle: the flight
-  c.save()
-  c.translate(W, 0)
-  c.strokeStyle = LINE
-  c.lineWidth = 2
-  ring(W / 2, H + 560, 640, -2.2, -0.9) // the Earth's edge
-  say(read('phase').toUpperCase(), 20, 38, 26, INK, 'left', 290)
-  say(read('clock'), W - 20, 38, 26, INK, 'right', 170)
-  c.lineWidth = 1.5
-  line(20, 54, W - 20, 54)
-  say('SPEED', 20, 88, 18, DIM)
-  say(read('speed'), 20, 146, 62, INK, 'left', 215)
-  say('km/h', 20, 172, 20, DIM)
-  say('ALTITUDE', 270, 88, 18, DIM)
-  say(read('altitude'), 270, 146, 62, INK, 'left', 215)
-  say(read('altitude-unit'), 270, 172, 20, DIM)
-  line(20, 190, W - 20, 190)
-  say(read('sink-label').toUpperCase(), 20, 224, 18, DIM)
-  say(`${read('sink')} m/s`, W - 20, 224, 28, INK, 'right')
-  if ($('target-box').style.visibility !== 'hidden' || $('target-box').classList.contains('count')) {
-    say(read('target-label').toUpperCase(), 20, 268, 18, DIM, 'left', 180)
-    say(read('miss'), W - 20, 268, 28, $('miss').classList.contains('good') ? GREEN : INK, 'right', 275)
-  }
-  c.restore()
-
-  // Right: engines, tanks and hull
-  c.save()
-  c.translate(W * 2, 0)
-  say('SYSTEMS', 20, 34, 20, DIM)
-  const dials: [string, string, number, string][] = [
-    ['THRUST', read('throttle'), s.result ? 0 : s.power, INK],
-    ['PROPELLANT', read('fuel'), s.prop / VEHICLES[s.id].prop, GREEN],
-    ['HULL STRESS', `${Math.round(Math.min(1, s.stress) * 100)}%`, s.stress, s.stress > 0.7 ? '#ff5a4a' : AMBER],
-  ]
-  dials.forEach(([name, value, share, color], i) => {
-    const x = 90 + i * 166, from = 0.75 * Math.PI
-    c.lineWidth = 9
-    c.strokeStyle = 'rgba(190, 205, 255, .18)'; ring(x, 120, 60, from, from + 1.5 * Math.PI)
-    c.strokeStyle = color
-    if (share > 0.005) ring(x, 120, 60, from, from + 1.5 * Math.PI * Math.min(1, share))
-    say(value, x, 131, 32, INK, 'center', 96)
-    say(name, x, 196, 18, DIM, 'center', 150)
-  })
-  ;[['TRUNK', s.trunk || s.id !== 'dragon'], ['NOSE OPEN', s.door > 0.5], ['CHUTES', s.chutes > 0]].forEach(([name, on], i) => {
-    c.strokeStyle = on ? GREEN : LINE
-    c.lineWidth = 2
-    c.strokeRect(20 + i * 162, 226, 148, 42)
-    if (on) { c.fillStyle = 'rgba(111, 240, 176, .18)'; c.fillRect(20 + i * 162, 226, 148, 42) }
-    say(name as string, 94 + i * 162, 254, 20, on ? GREEN : DIM, 'center', 136)
-  })
-  c.restore()
 }
