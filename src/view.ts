@@ -539,12 +539,15 @@ export class View {
         want.set(landing ? 0.3 : 0.34, rise, 1).normalize().multiplyScalar(length * far)
         if (s.depot) { // both ships in the picture
           const apart = s.depot.x - s.x
-          const wheel = dragon && !kids && !tall ? 32 * THREE.MathUtils.smoothstep(apart, 15, 90) : 0 // from afar, shows the station's big wheel too
+          const wheel = dragon && !kids ? 32 * THREE.MathUtils.smoothstep(apart, 15, 90) : 0 // from afar, shows the station's big wheel too
           target.x += (apart + wheel) / 2
           target.y += (s.depot.y - s.y) / 2
-          if (dragon) {
+          if (dragon && tall) { // too narrow for a side view of the station: from behind Dragon, and more from the side as it closes in
+            want.set(-167 - 0.72 * apart, 12, Math.max(20, 86 - 0.54 * apart)).multiplyScalar(Math.max(1, 0.46 / this.camera.aspect))
+            target.x = s.depot.x + 11
+          } else if (dragon) {
             want.setLength(Math.max(length * far, (apart + wheel + 40) / (0.728 * this.camera.aspect)) * (kids ? 1.35 : 1))
-            if (kids) target.add(new THREE.Vector3(tall ? 0 : 0.09 * this.camera.aspect, tall ? -0.06 : -0.12, 0).multiplyScalar(want.length())) // clear of the big button
+            if (kids) target.add(new THREE.Vector3(0.09 * this.camera.aspect, -0.12, 0).multiplyScalar(want.length())) // clear of the big button
           }
           else { // one above the other, and clear of the flight display
             const room = tall ? (above - 2 * hint) * 0.95 : 0.55, high = s.y - s.depot.y
