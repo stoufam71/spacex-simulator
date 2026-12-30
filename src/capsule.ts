@@ -514,6 +514,7 @@ export function buildDragon(group: THREE.Object3D, y: number, cargo: boolean): (
 
   // Trunk: solar cells on one half, white radiators on the other
   const trunk = new THREE.Group()
+  trunk.name = 'trunk'
   const half = (from: number) => new THREE.CylinderGeometry(1.86, 1.84, TRUNK + 0.06, 48, 1, true, from, Math.PI).translate(0, (0.06 - TRUNK) / 2, 0)
   add(trunk, half(Math.PI / 2), solar)
   add(trunk, half(-Math.PI / 2), radiator)
@@ -548,7 +549,7 @@ export function buildDragon(group: THREE.Object3D, y: number, cargo: boolean): (
     const open = s ? smooth(s.door, 0, 1) : 0
     cap.rotation.x = -open * 1.95
     gone = !s || s.trunk ? 0 : gone + dt
-    trunk.visible = gone < 8 && !(s && (s.phase === 'reentry' || s.phase === 'splashdown') && !s.escaped)
+    trunk.visible = !s || (s.escaped ? gone < 8 : s.trunk && s.phase !== 'reentry' && s.phase !== 'splashdown') // dropped in orbit, it burns up: see Satellites
     trunk.position.y = -(1.2 * gone + 0.4 * gone ** 2)
     trunk.rotation.x = 0.04 * gone ** 2
     shield.aoMapIntensity = 0.75 * (1 - Math.min(1, gone)) // dark at the end of the trunk, in the open without it

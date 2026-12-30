@@ -591,7 +591,7 @@ const FALL = new THREE.Vector3(-0.2, -0.46, -0.86), LEAVE = new THREE.Vector3(-0
 const BURN = 9 // seconds after it is free, the air starts to burn it
 
 interface Sent {
-  group: THREE.Group
+  group: THREE.Object3D
   wings: THREE.Object3D[]
   fate: 'orbit' | 'lost' | 'earth' | 'space'
   out: number // metres it has slid out of the door
@@ -603,7 +603,7 @@ interface Sent {
   comets: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] // the burning satellite and two pieces of it, or its small engine
 }
 
-/** Satellites on their way out of the ship. Positions are relative to the ship, which moves at 7.7 km/s. */
+/** Satellites on their way out of the ship, and Dragon's trunk. Positions are relative to the ship, which moves at 7.7 km/s. */
 export class Satellites {
   readonly group = new THREE.Group()
   private list: Sent[] = []
@@ -617,22 +617,22 @@ export class Satellites {
     this.last = { ...s }
   }
 
-  update(s: State, dt: number, camera: THREE.Camera) {
+  update(s: State, dt: number, camera: THREE.Camera, trunk?: THREE.Object3D) {
     const was = this.last!
     if (s.sats < was.sats) {
       const fate = s.lost > was.lost ? 'lost' : s.burned > was.burned ? 'earth' : s.gone > was.gone ? 'space' : 'orbit'
       const { group, wings } = buildSatellite()
-      const comets = fate === 'earth' || fate === 'space' ? Array.from({ length: fate === 'earth' ? 3 : 1 }, () => {
-        const c = new THREE.Mesh(cometShape, fate === 'earth' ? comet(0xfff0d0, 0xff4a08) : comet(0xe6f4ff, 0x4aa8ff))
-        c.matrixAutoUpdate = c.frustumCulled = c.visible = false
-        return c
-      }) : []
-      this.group.add(group, ...comets)
-      this.list.push({ group, wings, fate, comets, out: 0, age: 0, x: 0, y: 0, vx: 0, vy: 0 })
+      this.send({ group, wings, fate, comets: [], out: 0, age: 0, x: 0, y: 0, vx: 0, vy: 0 })
+    }
+    if (trunk && was.trunk && !s.trunk && s.phase === 'retro') {
+      const group = trunk.clone(), sin = Math.sin(s.tilt), cos = Math.cos(s.tilt)
+      trunk.matrixWorld.decompose(group.position, group.quaternion, group.scale)
+      group.visible = true
+      this.send({ group, wings: [], fate: 'earth', comets: [], out: 0, age: 0.001, x: group.position.x - s.x, y: group.position.y - s.y, vx: -1.8 * sin, vy: -1.8 * cos })
     }
     const gained = s.vx - was.vx // the ship brakes, they fly on
     this.last = { ...s }
-    this.group.visible = inOrbit(s)
+    this.group.visible = inOrbit(s) || s.phase === 'retro'
     this.group.position.set(s.x, s.y, 0)
     const sin = Math.sin(s.tilt), cos = Math.cos(s.tilt), up = SLOT.y - VEHICLES.ship.ref
     for (const a of this.list) {
@@ -657,6 +657,16 @@ export class Satellites {
       if (a.fate === 'earth') this.fall(a, dt, camera)
       else if (a.fate === 'space') this.leave(a, camera)
     }
+  }
+
+  private send(a: Sent) {
+    if (a.fate === 'earth' || a.fate === 'space') a.comets = Array.from({ length: a.fate === 'earth' ? 3 : 1 }, () => {
+      const c = new THREE.Mesh(cometShape, a.fate === 'earth' ? comet(0xfff0d0, 0xff4a08) : comet(0xe6f4ff, 0x4aa8ff))
+      c.matrixAutoUpdate = c.frustumCulled = c.visible = false
+      return c
+    })
+    this.group.add(a.group, ...a.comets)
+    this.list.push(a)
   }
 
   private fall(a: Sent, dt: number, camera: THREE.Camera) {
