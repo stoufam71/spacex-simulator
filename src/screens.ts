@@ -9,7 +9,8 @@ export const W = 512, H = 340 // one screen, in its own units
 export const SHARP = 1.75 // pixels in each
 const INK = '#ffffff', DIM = '#a3b3dc', GREEN = '#a6f05a', BLUE = '#62b8ff', AMBER = '#ffb347', RED = '#ff5a4a', LINE = 'rgba(200, 215, 255, .32)', DARK = 'rgba(8, 12, 42, .72)'
 const X = 206, Y = 146 // the middle of the pointing ring
-export const BAR = 296 // where the bar at the bottom starts
+const BAR = 296 // where the bar at the bottom starts
+export const PICTURE = { x: X - 198, y: Y - 144, w: 396, h: 288 } // where the docking camera shows, on the left screen behind the ring
 const MAP = { x: 246, y: 46, w: 258, h: 212 }
 
 // Rough coasts, in degrees east and north
@@ -52,8 +53,8 @@ function ring(c: Pen, x: number, y: number, r: number, from = 0, to = 7) { c.beg
 function disc(c: Pen, x: number, y: number, r: number, color: string | CanvasGradient) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = color; c.fill() }
 function box(c: Pen, x: number, y: number, w: number, h: number, fill: string, edge = '', r = 3) { c.beginPath(); c.roundRect(x, y, w, h, r); c.fillStyle = fill; c.fill(); if (edge) { c.strokeStyle = edge; c.lineWidth = 1.2; c.stroke() } }
 
-/** Everything that never changes. */
-function still() {
+/** Everything that never changes. With `live`, the frame around the pointing ring is see-through. */
+function still(live: boolean) {
   const canvas = document.createElement('canvas')
   canvas.width = W * 3 * SHARP
   canvas.height = H * SHARP
@@ -109,7 +110,15 @@ function still() {
 
   // Left: the pointing ring in its frame
   c.save()
-  box(c, 8, 6, 392, 284, 'rgba(96, 134, 190, .30)', 'rgba(150, 180, 230, .35)', 10)
+  if (live) {
+    c.globalCompositeOperation = 'destination-out'
+    box(c, 8, 6, 392, 284, '#000', '', 10)
+    c.globalCompositeOperation = 'source-over'
+    c.beginPath(); c.roundRect(8, 6, 392, 284, 10); c.arc(X, Y, 112, 0, 7)
+    c.fillStyle = 'rgba(52, 78, 140, .42)' // tinted, but clear inside the ring
+    c.fill('evenodd')
+  }
+  box(c, 8, 6, 392, 284, live ? 'transparent' : 'rgba(96, 134, 190, .30)', 'rgba(150, 180, 230, .35)', 10)
   c.strokeStyle = LINE
   c.lineWidth = 1.2
   for (const a of [38, 62, 118, 142, 218, 242, 298, 322]) line(c, X + 124 * Math.cos(a * deg), Y + 124 * Math.sin(a * deg), X + 168 * Math.cos(a * deg), Y + 168 * Math.sin(a * deg))
@@ -117,7 +126,7 @@ function still() {
   deep.addColorStop(0, '#4668a4')
   deep.addColorStop(0.42, '#1a2658')
   deep.addColorStop(1, '#0b1034')
-  disc(c, X, Y, 112, deep)
+  if (!live) disc(c, X, Y, 112, deep)
   c.strokeStyle = INK
   c.lineWidth = 2
   ring(c, X, Y, 112)
@@ -158,11 +167,11 @@ function still() {
   say(c, 'LVLH', 135, 283, 11, INK, 'center')
   box(c, 252, 262, 58, 25, DARK)
   say(c, 'CAMERA', 281, 272, 8, DIM, 'center')
-  say(c, 'Virtual', 281, 283, 11, INK, 'center')
+  say(c, live ? 'Forward' : 'Virtual', 281, 283, 11, INK, 'center')
   say(c, 'FLIGHT COMMANDS', 408, 24, 11, DIM, 'left', 98)
   say(c, 'ALERT ACTIVITY', 408, 88, 11, DIM, 'left', 98)
-  box(c, 406, 208, 100, 80, 'rgba(70, 95, 160, .25)', LINE)
-  for (const [k, name] of ['RESET', 'START'].entries()) { box(c, 411 + k * 47, 254, 43, 26, DARK, LINE); say(c, name, 432.5 + k * 47, 271, 10, INK, 'center') }
+  if (!live) box(c, 406, 208, 100, 80, 'rgba(70, 95, 160, .25)', LINE)
+  if (!live) for (const [k, name] of ['RESET', 'START'].entries()) { box(c, 411 + k * 47, 254, 43, 26, DARK, LINE); say(c, name, 432.5 + k * 47, 271, 10, INK, 'center') }
   c.restore()
 
   // Middle: the map
@@ -204,11 +213,11 @@ function still() {
 }
 const GLOBE = { x: 375, y: 560, r: 320, orbit: 130 }
 
-let base: HTMLCanvasElement | null = null
+const base: HTMLCanvasElement[] = [] // without and with the docking camera
 let before = { t: 0, vx: 0, vy: 0 }
 let load = 1 // g the crew feels
 
-/** With `live`, the middle screen is left see-through over the bar, for the docking camera's picture. */
+/** With `live`, the left screen is see-through behind the ring, for the docking camera's picture. */
 export function drawScreens(c: Pen, s: State, live = false) {
   const read = (id: string) => $(id).textContent ?? ''
   const step = s.t - before.t
@@ -222,7 +231,8 @@ export function drawScreens(c: Pen, s: State, live = false) {
   const angle = (n: number) => `${(Math.abs(n) < 0.05 ? 0 : n).toFixed(1)}°`
 
   c.setTransform(1, 0, 0, 1, 0, 0)
-  c.drawImage(base ??= still(), 0, 0)
+  c.clearRect(0, 0, W * 3 * SHARP, H * SHARP)
+  c.drawImage(base[+live] ??= still(live), 0, 0)
   c.scale(SHARP, SHARP)
   c.textBaseline = 'alphabetic'
   for (let i = 0; i < 3; i++) {
@@ -242,9 +252,11 @@ export function drawScreens(c: Pen, s: State, live = false) {
   c.lineWidth = 3
   ring(c, 50, 48, 34, 0.75 * Math.PI, (0.75 + 1.5 * Math.min(1, load / 8)) * Math.PI)
   for (const [x, y, error, rate] of [[X, Y - 84, 0, 0], [X + 84, Y + 2, off, s.spin / deg], [X, Y + 82, 0, 0]]) { // the flight is in one plane, so only the pitch changes
+    if (live) box(c, x - 25, y - 14, 50, 31, DARK)
     say(c, angle(error), x, y, 15, GREEN, 'center')
     say(c, `${angle(rate)}/s`, x, y + 13, 11, BLUE, 'center')
   }
+  if (live) box(c, X - 105, Y - 26, 46, 53, DARK)
   for (const [k, n] of [s.tilt / deg, 0, 0].entries()) say(c, angle(n), X - 102, Y - 12 + k * 17, 13)
   c.strokeStyle = INK
   c.lineWidth = 1.8
@@ -286,10 +298,29 @@ export function drawScreens(c: Pen, s: State, live = false) {
   const alert = s.broken > 0 ? 'ROCKET FAILURE' : s.stress > 0.7 ? 'HULL STRESS' : ''
   if (alert) box(c, 406, 96, 100, 28, 'rgba(255, 90, 74, .3)', RED)
   say(c, alert || 'None', alert ? 456 : 408, alert ? 115 : 107, 13, INK, alert ? 'center' : 'left', 92)
-  say(c, s.phaseTime < 100 ? `${Math.floor(s.phaseTime)}s` : `${Math.floor(s.phaseTime / 60)}:${String(Math.floor(s.phaseTime % 60)).padStart(2, '0')}`, 456, 242, 24, INK, 'center')
+  if (live) {
+    const { gap, off: height } = fromDepot(s), port = portOf(s)
+    const level = s.docked > 0 || Math.abs(height) <= port.wide
+    c.strokeStyle = level ? GREEN : INK
+    c.lineWidth = 1.5
+    for (const k of [-1, 1]) {
+      line(c, X + k * 16, Y, X + k * 56, Y)
+      line(c, X, Y + k * 16, X, Y + k * 62)
+      for (const d of [28, 42, 56]) { line(c, X + k * d, Y - 4, X + k * d, Y + 4); line(c, X - 4, Y + k * d, X + 4, Y + k * d) }
+    }
+    const facts: [string, string, boolean][] = [
+      ['RANGE', s.docked > 0 ? 'Docked' : `${Math.max(0, gap).toFixed(gap < 10 ? 1 : 0)} m`, s.docked > 0],
+      [read('sink-label').toUpperCase(), `${read('sink')} m/s`, s.docked > 0 || (gap < 40 && closing(s).toward <= port.speed)],
+      ['HEIGHT', level ? 'Level' : `${Math.abs(height).toFixed(0)} m ${height < 0 ? 'low' : 'high'}`, level],
+    ]
+    facts.forEach(([name, value, good], k) => {
+      box(c, 406, 134 + k * 52, 100, 48, 'rgba(70, 95, 160, .25)', LINE)
+      say(c, name, 413, 149 + k * 52, 10, DIM)
+      say(c, value, 413, 173 + k * 52, 22, good ? GREEN : INK, 'left', 88)
+    })
+  } else say(c, s.phaseTime < 100 ? `${Math.floor(s.phaseTime)}s` : `${Math.floor(s.phaseTime / 60)}:${String(Math.floor(s.phaseTime % 60)).padStart(2, '0')}`, 456, 242, 24, INK, 'center')
 
-  if (live) dockingCamera(c, s, read)
-  else flightPlan(c, s, read)
+  flightPlan(c, s, read)
 
   // Right: engines, tanks and hull, and the height
   c.save()
@@ -390,39 +421,5 @@ function flightPlan(c: Pen, s: State, read: (id: string) => string) {
   disc(c, px, py, 9, 'rgba(255, 255, 255, .35)')
   disc(c, px, py, 5, INK)
   c.restore()
-  c.restore()
-}
-
-/** Middle, while docking: the crosshair and the numbers over what the camera in the nose sees. */
-function dockingCamera(c: Pen, s: State, read: (id: string) => string) {
-  const { gap, off } = fromDepot(s), port = portOf(s), toward = closing(s).toward
-  const level = s.docked > 0 || Math.abs(off) <= port.wide
-  const x = W / 2, y = BAR / 2
-  c.save()
-  c.translate(W, 0)
-  c.clearRect(0, 0, W, BAR)
-  c.strokeStyle = level ? GREEN : INK
-  c.lineWidth = 2
-  for (const k of [-1, 1]) {
-    line(c, x + k * 14, y, x + k * 110, y)
-    line(c, x, y + k * 14, x, y + k * 110)
-    for (const d of [40, 70, 100]) { line(c, x + k * d, y - 5, x + k * d, y + 5); line(c, x - 5, y + k * d, x + 5, y + k * d) }
-  }
-  ring(c, x, y, 70)
-  box(c, 10, 10, 150, 26, DARK)
-  disc(c, 24, 23, 5, RED)
-  say(c, 'DOCKING CAMERA', 36, 28, 14, INK, 'left', 118)
-  box(c, W - 150, 10, 140, 26, DARK)
-  say(c, read('clock'), W - 80, 29, 16, INK, 'center', 130)
-  const facts: [string, string, boolean][] = [
-    ['RANGE', s.docked > 0 ? 'Docked' : `${Math.max(0, gap).toFixed(gap < 10 ? 1 : 0)} m`, s.docked > 0],
-    [read('sink-label').toUpperCase(), `${read('sink')} m/s`, s.docked > 0 || (gap < 40 && toward <= port.speed)],
-    ['HEIGHT', level ? 'Level' : `${Math.abs(off).toFixed(0)} m ${off < 0 ? 'low' : 'high'}`, level],
-  ]
-  facts.forEach(([name, value, good], k) => {
-    box(c, 10 + k * 166, BAR - 56, 160, 48, 'rgba(8, 12, 42, .9)') // the bright Earth is behind them
-    say(c, name, 20 + k * 166, BAR - 40, 12, DIM)
-    say(c, value, 20 + k * 166, BAR - 16, 25, good ? GREEN : INK, 'left', 142)
-  })
   c.restore()
 }

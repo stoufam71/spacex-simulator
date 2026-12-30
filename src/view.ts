@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { BAR, W } from './screens.ts'
+import { PICTURE } from './screens.ts'
 import { Debris, Gas, Nozzles, Plasma, Plume, Satellites, Smoke, Wake } from './effects.ts'
 import { buildCabin } from './cabin.ts'
 import { brakeNozzles, buildStation, drift, escapeNozzles, turnStation } from './capsule.ts'
@@ -71,8 +71,8 @@ export class View {
   private bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.07, 0.1, 1.3) // small and tight, so the flame doesn't wash over the hull
   private cabin: ReturnType<typeof buildCabin> | null = null // built when first looked into
   private inside = new THREE.PerspectiveCamera(40, 1, 0.05, 10)
-  private nose = new THREE.PerspectiveCamera(50, W / BAR, 1.1, 120_000) // the docking camera, for the screen in the cabin
-  private film = new THREE.WebGLRenderTarget(640, Math.round((640 * BAR) / W), { type: THREE.HalfFloatType, samples: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
+  private nose = new THREE.PerspectiveCamera(50, PICTURE.w / PICTURE.h, 1.1, 120_000) // the docking camera, for the screen in the cabin
+  private film = new THREE.WebGLRenderTarget(PICTURE.w * 1.5, PICTURE.h * 1.5, { type: THREE.HalfFloatType, samples: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
   private filmed = false // in the last frame. Every other one is enough
   private insidePass = new RenderPass(new THREE.Scene(), this.inside)
   private noise = noiseTexture()
@@ -429,11 +429,15 @@ export class View {
   private filmDocking(s: State) {
     lookAhead(this.nose, s)
     this.sky.update(this.nose, this.time)
+    const jets = this.model(modelOf(s)).capsule!.drift.map((d) => d.jets.group)
+    const shown = jets.map((j) => j.visible)
+    for (const j of jets) j.visible = false // the braking ones blow past the camera, a haze on so small a picture
     this.renderer.shadowMap.autoUpdate = false // the ones of the last frame will do
     this.renderer.setRenderTarget(this.film)
     this.renderer.render(this.scene, this.nose)
     this.renderer.setRenderTarget(null)
     this.renderer.shadowMap.autoUpdate = true
+    jets.forEach((j, i) => (j.visible = shown[i]))
   }
 
   /** Puts the cabin's camera where the one outside is, seen from the capsule. */

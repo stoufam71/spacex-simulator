@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { both, buildAstronaut, limb, paint, put, slab, v, visor } from './crew.ts'
 import { tube } from './rockets.ts'
-import { BAR, drawScreens, H, SHARP, W } from './screens.ts'
+import { drawScreens, H, PICTURE, SHARP, W } from './screens.ts'
 import { airAt, type State } from './sim.ts'
 import { deg } from './vehicles.ts'
 
@@ -104,11 +104,12 @@ export function buildCabin(reflections: THREE.Texture | null) {
   panel.scale.setScalar(1.2)
   crew.add(panel)
   const lit = new THREE.MeshBasicMaterial({ map })
-  const live = { value: null as THREE.Texture | null } // the docking camera, on the middle screen where the picture above is see-through
+  const live = { value: null as THREE.Texture | null } // the docking camera, on the left screen where the picture above is see-through
   lit.onBeforeCompile = (shader) => { // converts the colours here: as an sRGB texture, every redraw takes the graphics card six times longer and the picture stutters
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       diffuseColor = sRGBTransferEOTF(diffuseColor);
-      vec2 at = vec2(vMapUv.x * 3.0 - 1.0, 1.0 - (1.0 - vMapUv.y) * ${(H / BAR).toFixed(4)});
+      vec2 at = (vec2(vMapUv.x * ${W * 3}.0, (1.0 - vMapUv.y) * ${H}.0) - vec2(${PICTURE.x}, ${PICTURE.y})) / vec2(${PICTURE.w}, ${PICTURE.h});
+      at.y = 1.0 - at.y;
       diffuseColor.rgb = mix(min(texture2D(live, at).rgb, 1.0), diffuseColor.rgb, diffuseColor.a);`)
       .replace('void main() {', 'uniform sampler2D live;\nvoid main() {')
     shader.uniforms.live = live
