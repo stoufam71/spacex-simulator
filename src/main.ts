@@ -103,6 +103,7 @@ function play(phase?: string) {
   $('menu').hidden = $('result').hidden = true
   $('hud').hidden = $('pads').hidden = false
   view.reset(state)
+  if (crewed(state)) view.readyCabin(state)
   resetHud(state)
   sound.start()
   ;(document.activeElement as HTMLElement | null)?.blur()

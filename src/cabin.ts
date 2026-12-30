@@ -1,7 +1,7 @@
 // The inside of Crew Dragon: four astronauts lying back in their seats, and the three touchscreens above them.
 // It is a scene of its own, drawn over the view outside, with holes for the windows. Axes as in capsule.ts: +y to the nose, the hatch at +z.
 import * as THREE from 'three'
-import { both, buildAstronaut, limb, paint, put, slab, v } from './crew.ts'
+import { both, buildAstronaut, limb, paint, put, slab, v, visor } from './crew.ts'
 import { guide } from './guidance.ts'
 import { $ } from './hud.ts'
 import { tube } from './rockets.ts'
@@ -144,6 +144,17 @@ export function buildCabin(reflections: THREE.Texture | null) {
   let drift = 0 // 0 to 1: how weightless the arms are
   return {
     scene,
+    /** The visors show the cabin around them: the screens and the daylight in the windows, without the crew. */
+    reflect(renderer: THREE.WebGLRenderer) {
+      const maker = new THREE.PMREMGenerator(renderer)
+      const show = (on: boolean) => { for (const head of heads) head.parent!.visible = on }
+      show(false)
+      scene.background = new THREE.Color(3, 3.4, 4)
+      visor.envMap = maker.fromScene(scene, 0.015, 0.05, 10, { size: 256, position: v(0, 1.45, -0.2) }).texture
+      scene.background = null
+      show(true)
+      maker.dispose()
+    },
     /** `fire` is the glow of re-entry outside the windows, 0 to 1. */
     update(s: State, dt: number, time: number, fire: number) {
       heads.forEach((head, i) => head.rotation.set(0.05 + 0.04 * Math.sin(time * 0.5 + i * 2), 0.22 * Math.sin(time * 0.31 + i * 1.7) * Math.sin(time * 0.13 + i), 0))

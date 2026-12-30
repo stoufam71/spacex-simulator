@@ -119,26 +119,37 @@ function sew(stops: number[][], front: THREE.Vector3, out: THREE.Vector3, along 
   return g
 }
 
-/** The helmet's outside in a direction: an egg, leaning back at the top. */
+const step = THREE.MathUtils.smoothstep
+/** Where the band over the crown runs: how far forward, at an angle from straight up. */
+const bandAt = (a: number) => -0.3 + 0.65 * Math.sin(a) ** 2
+const LEDGE = 0.12 // height of the ledge around the back, as a slope from the middle
+/** The helmet's outside in a direction: an egg leaning back, with the chin pushed forward. In front of the band and under the ledge it stands a little higher. */
 function shellAt(way: THREE.Vector3, lift = 0) {
-  const d = way.clone().normalize(), t = d.clone().applyAxisAngle(v(1, 0, 0), 0.32)
-  return d.multiplyScalar((0.15 + lift) / Math.hypot(t.x / 0.88, t.y / 1.14, t.z / 1.03))
+  const d = way.clone().normalize(), t = d.clone().applyAxisAngle(v(1, 0, 0), 0.24)
+  const raised = Math.max(step(d.z / Math.hypot(d.x, d.y, 0.01) - bandAt(Math.atan2(d.x, d.y)), 0, 0.05), 1 - step(d.y / Math.hypot(d.x, d.z, 0.01), LEDGE - 0.08, LEDGE))
+  d.multiplyScalar((0.147 + lift + 0.006 * raised) / Math.hypot(t.x / 0.87, t.y / 1.1, t.z / 1.07))
+  const low = THREE.MathUtils.clamp(-d.y / 0.15, 0, 1), ahead = step(d.z, -0.05, 0.1)
+  d.x *= 1 - 0.1 * low
+  d.z += 0.024 * low * ahead
+  return d
 }
-/** Points around an axis on that egg. `wide` gives the angle from the axis, for 0 at the top, then clockwise. */
-const loop = (axis: THREE.Vector3, wide: (a: number) => number, share: number, lift: number, n: number) => {
-  const right = v(1, 0, 0), up = right.clone().cross(axis).negate().normalize()
-  return Array.from({ length: n }, (_, i) => {
-    const a = (i / n) * 2 * Math.PI, w = wide(a) * share
-    return shellAt(axis.clone().normalize().multiplyScalar(Math.cos(w)).addScaledVector(up, Math.sin(w) * Math.cos(a)).addScaledVector(right, Math.sin(w) * Math.sin(a)), lift)
-  })
+/** The opening for the neck: low at the chin, high at the nape. Angles from straight up. */
+const hem = (a: number) => (130 + 23 * Math.cos(a) + 4 * Math.cos(2 * a)) * deg
+const around = (a: number, w: number) => v(Math.sin(w) * Math.sin(a), Math.cos(w), Math.sin(w) * Math.cos(a))
+/** The visor's outline seen from the front, in degrees from its middle: wide above, straight sides, and a broad chin. */
+const right: [number, number][] = [[24, 46], [40, 32], [46, 11], [42, -10], [35, -26], [27, -37], [14, -41]]
+const OUTLINE = new THREE.CatmullRomCurve3([[0, 50], ...right, [0, -42], ...right.map(([x, y]) => [-x, y]).reverse()].map(([x, y]) => v(x, y, 0)), true).getSpacedPoints(72).slice(0, 72)
+const visorAt = (p: THREE.Vector3, share: number, lift: number) => { // seen a little from below
+  const w = p.length() * share * deg, a = Math.atan2(p.x, p.y)
+  return shellAt(v(Math.sin(w) * Math.sin(a), Math.sin(w) * Math.cos(a), Math.cos(w)).applyAxisAngle(v(1, 0, 0), 0.05), lift)
 }
-/** A plate on the helmet inside such a loop, bulging a little. */
-function plate(axis: THREE.Vector3, wide: (a: number) => number, lift: number, bulge: number) {
-  const n = 56, rings = 8, at: THREE.Vector3[] = [], index: number[] = []
-  for (let r = 0; r <= rings; r++) at.push(...loop(axis, wide, r / rings, lift + bulge * (1 - (r / rings) ** 4), n))
+/** A closed surface of rings, from a point out to the last ring. */
+function dome(rings: number, n: number, point: (ring: number, i: number) => THREE.Vector3) {
+  const at: THREE.Vector3[] = [], index: number[] = []
+  for (let r = 0; r <= rings; r++) for (let i = 0; i < n; i++) at.push(point(r / rings, i))
   for (let r = 0; r < rings; r++) for (let i = 0; i < n; i++) {
     const a = r * n + i, b = r * n + ((i + 1) % n)
-    index.push(a, b, a + n, b, b + n, a + n)
+    index.push(a, a + n, b, b, a + n, b + n)
   }
   const g = new THREE.BufferGeometry().setFromPoints(at)
   g.setAttribute('uv', new THREE.Float32BufferAttribute(at.flatMap(() => [0, 0]), 2))
@@ -146,6 +157,8 @@ function plate(axis: THREE.Vector3, wide: (a: number) => number, lift: number, b
   g.computeVertexNormals()
   return g
 }
+/** Its reflection of the cabin is added once the cabin is there. */
+export const visor = new THREE.MeshStandardMaterial({ color: 0x020203, roughness: 0.06, metalness: 0.2 })
 const rope = (points: THREE.Vector3[], r: number, closed = false) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, closed), closed ? 64 : 16, r, 6, closed)
 
 let one: THREE.Group | undefined
@@ -160,7 +173,7 @@ function makeAstronaut() {
   const parent = new THREE.Group()
   const m = {
     hard: paint(0xf1f1ef, 0.2), neck: paint(0x2b2c2f, 0.88), white: paint(0xe7e5e0, 0.78), glove: paint(0x2a2b2e, 0.7), boot: paint(0x4b4946, 0.48), sole: paint(0x34332f, 0.7), dark: paint(0x1d1e21, 0.5),
-    visor: new THREE.MeshStandardMaterial({ color: 0x030304, roughness: 0.05, metalness: 0.4, envMapIntensity: 4 }), black: paint(0x121316, 0.85), shell: paint(0xdfe1e3, 0.35), carbon: paint(0x15171a, 0.4, 0.2), steel: paint(0xa4a9af, 0.35, 0.8),
+    black: paint(0x121316, 0.85), shell: paint(0xdfe1e3, 0.35), carbon: paint(0x15171a, 0.4, 0.2), steel: paint(0xa4a9af, 0.35, 0.8),
   }
 
   // Seat: a white shell with black cushions, wings beside the helmet, and a frame under the legs
@@ -185,21 +198,23 @@ function makeAstronaut() {
   put(parent, [rope([v(-0.12, 0.2, 0.24), v(-0.2, 0.22, 0.24), v(-0.25, 0.1, 0.14), v(-0.24, -0.08, 0.05)], 0.014)], m.carbon) // air and power, from the seat to the right thigh
   put(parent, [slab(0.06, 0.06, 0.02, 0.006).translate(0, 0.16, 0.142), slab(0.05, 0.03, 0.05, 0.008).translate(-0.125, 0.222, 0.24)], m.steel)
 
-  // Helmet: a glossy black visor, narrow at the chin, in a white shell with a raised plate over the crown
+  // Helmet: a glossy black visor, flush in a white shell that is open under the chin
   const head = new THREE.Group()
   head.name = 'head'
   head.position.set(0, 0.715, 0.01)
-  const face = v(0, -0.1, 1), crown = v(0, 0.75, -0.66)
-  const visor = (a: number) => (49 + 5 * Math.cos(a) ** 2 - 7 * Math.sin(a) ** 2 * (1 - Math.cos(a))) * deg
-  const top = (a: number) => (54 + 7 * Math.sin(a) ** 2) * deg
-  const egg = new THREE.SphereGeometry(1, 44, 30), at = egg.getAttribute('position')
-  for (let i = 0; i < at.count; i++) { const p = shellAt(new THREE.Vector3().fromBufferAttribute(at, i)); at.setXYZ(i, p.x, p.y, p.z) }
-  egg.computeVertexNormals()
-  put(head, [egg, plate(crown, top, 0.0005, 0.005), rope(loop(face, visor, 1.06, 0.001, 72), 0.0075, true)], m.hard)
-  put(head, [rope(loop(crown, top, 1, 0.0008, 72), 0.0016, true), rope(loop(face, visor, 0.995, 0.004, 72), 0.0035, true)], m.dark)
-  put(head, [plate(face, visor, 0.003, 0.007)], m.visor)
+  const n = 72, shell = (lift: number) => dome(44, n, (r, i) => shellAt(around((i / n) * 2 * Math.PI, r * hem((i / n) * 2 * Math.PI)), lift))
+  const edge = Array.from({ length: n }, (_, i) => shellAt(around((i / n) * 2 * Math.PI, hem((i / n) * 2 * Math.PI)), -0.008))
+  const line = (points: number, at: (t: number) => THREE.Vector3) => Array.from({ length: points }, (_, i) => at(i / (points - 1)))
+  const band = line(40, (t) => { const a = (t - 0.5) * 2 * 83 * deg; return shellAt(v(Math.sin(a), Math.cos(a), bandAt(a) + 0.006), 0.0022) })
+  const ledge = line(40, (t) => shellAt(v(Math.cos(t * Math.PI), LEDGE + 0.004, 0.35 - 1.35 * Math.sin(t * Math.PI)), 0.0015))
+  const trim = (share: number, lift: number, r: number) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(OUTLINE.map((p) => visorAt(p, share, lift)), true), 108, r, 6, true)
+  put(head, [shell(0), new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge, true), 72, 0.0088, 8, true), trim(1.075, -0.001, 0.0042)], m.hard)
+  put(head, [shell(-0.014)], new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.9, side: THREE.BackSide })) // the padding, seen from below
+  put(head, [new THREE.TubeGeometry(new THREE.CatmullRomCurve3(band), 48, 0.0014, 5), new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ledge), 48, 0.0014, 5), trim(1.005, 0, 0.0034)], m.dark)
+  put(head, [trim(1.035, 0.0005, 0.0022)], m.steel)
+  put(head, [dome(12, OUTLINE.length, (r, i) => visorAt(OUTLINE[OUTLINE.length - 1 - i], r, 0.0005 + 0.003 * (1 - r ** 4)))], visor)
   parent.add(head)
-  put(parent, [sew([[0, 0.7, -0.01, 0.074, 0.08], [0, 0.62, -0.008, 0.076, 0.082], [0, 0.56, -0.006, 0.084, 0.08], [0, 0.52, -0.005, 0.104, 0.086]], v(0, 0, 1), v(1, 0, 0), 20, 32)], m.neck)
+  put(parent, [sew([[0, 0.75, -0.012, 0.064, 0.068], [0, 0.65, -0.012, 0.062, 0.067], [0, 0.59, -0.01, 0.066, 0.069], [0, 0.545, -0.006, 0.08, 0.074], [0, 0.5, -0.005, 0.082, 0.072]], v(0, 0, 1), v(1, 0, 0), 20, 32)], m.neck)
 
   // Arms, from the shoulders
   const arms = new THREE.Group()

@@ -391,11 +391,22 @@ export class View {
     this.composer.render(dt)
   }
 
+  /** Builds the cabin the first time, and lets the graphics card get it ready in the background: that takes most of a second. */
+  readyCabin(s: State) {
+    if (this.cabin) return this.cabin
+    const cabin = this.cabin = buildCabin(this.scene.environment)
+    this.insidePass.scene = cabin.scene
+    cabin.update(s, 0, this.time, 0)
+    this.renderer.setRenderTarget(this.composer.readBuffer) // the materials depend on what they are drawn to
+    void this.renderer.compileAsync(cabin.scene, this.inside).then(() => cabin.reflect(this.renderer))
+    this.renderer.setRenderTarget(null)
+    return cabin
+  }
+
   /** Puts the cabin's camera where the one outside is, seen from the capsule. */
   private lookInside(s: State, capsule: THREE.Object3D, dt: number, fire: number) {
-    this.cabin ??= buildCabin(this.scene.environment)
-    this.insidePass.scene = this.cabin.scene
-    this.cabin.update(s, dt, this.time, fire)
+    const cabin = this.readyCabin(s)
+    cabin.update(s, dt, this.time, fire)
     capsule.matrixWorld.clone().invert().multiply(this.camera.matrixWorld).decompose(this.inside.position, this.inside.quaternion, this.inside.scale)
     this.inside.aspect = this.camera.aspect
     this.inside.fov = this.camera.fov
